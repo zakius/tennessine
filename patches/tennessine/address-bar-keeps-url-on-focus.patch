@@ -1,0 +1,45 @@
+# Tapping the address bar keeps the page's URL in it, all selected, as desktop browsers do.
+# Chromium does that only with a desktop experience (keyboard and mouse); on phones it empties
+# the bar and offers the URL as the first suggestion. The URL keeps its scheme, as full-url
+# shows it.
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/FuseboxSessionState.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/FuseboxSessionState.java
+@@ -24,7 +24,6 @@
+ import org.chromium.components.omnibox.AutocompleteInput;
+ import org.chromium.components.omnibox.AutocompleteInput.AutocompleteState;
+ import org.chromium.components.omnibox.AutocompleteRequestType;
+-import org.chromium.components.omnibox.OmniboxCapabilities;
+ import org.chromium.components.omnibox.OmniboxFocusReason;
+ import org.chromium.components.omnibox.PageClassificationUtils;
+ import org.chromium.components.omnibox.TextSelection;
+@@ -182,15 +181,14 @@
+         // Hub and Tab Search always start with an empty search box (see below), so the page URL
+         // must not become their initial input either. Otherwise an empty search box would be
+         // treated as text edited by the user (crbug.com/561860973).
+-        if (OmniboxCapabilities.hasDesktopExperience(context)
+-                && !PageClassificationUtils.isHubOrTabSearch(
++        // tennessine: on phones too, so tapping the address bar keeps the URL in it, selected.
++        if (!PageClassificationUtils.isHubOrTabSearch(
+                         mAutocompleteInput.getPageClassification())
+                 && UrlBarData.shouldShowUrl(
+                         mAutocompleteInput.getPageUrl(), /* isOffTheRecord= */ false)) {
+             GURL pageUrl = mAutocompleteInput.getPageUrl();
+             String initialUserText = pageUrl.getSpec();
+-            // Roughly mirror UrlFormatter#formatUrlForDisplayOmitScheme().
+-            initialUserText = UrlUtilities.stripScheme(initialUserText);
++            // tennessine: the scheme stays, as the unfocused bar shows it (full-url.patch).
+             if (canStripTrailingSlash(pageUrl)) {
+                 initialUserText = UrlUtilities.stripTrailingSlash(initialUserText);
+             }
+@@ -211,10 +209,7 @@
+                         mAutocompleteInput.getPageClassification())) {
+             mAutocompleteInput
+                     .setUserText(mAutocompleteInput.getInitialUserText())
+-                    .setSelection(
+-                            OmniboxCapabilities.hasDesktopExperience(context)
+-                                    ? TextSelection.SELECT_ALL
+-                                    : TextSelection.SELECT_END);
++                    .setSelection(TextSelection.SELECT_ALL);
+         }
+ 
+         // Stop here if we're already waiting for profile.
