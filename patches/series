@@ -73,6 +73,8 @@ patches/tennessine/toolbar-swipe-offset-tags.patch
 patches/tennessine/crash-log.patch
 patches/tennessine/layout-follows-address-bar.patch
 patches/tennessine/full-url.patch
+# Address bar: tapping it keeps the URL in it, selected, instead of emptying it.
+patches/tennessine/address-bar-keeps-url-on-focus.patch
 patches/tennessine/local-network-permission-android-17.patch
 # Address bar: bookmarks autofill, as history does upstream; with history not saved, nothing else does.
 patches/tennessine/bookmark-autofill.patch
