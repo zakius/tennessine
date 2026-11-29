@@ -1,6 +1,7 @@
 # The address bar stays where the user put it on the new tab page too (issue #1). Chromium
 # moves it to the top there; the tab switcher, find in page and typing still move it. The
 # toolbar keeps its address bar there too, as on tablets, and the page's own search box is gone.
+# Leaving the address bar there keeps the URL in place while the next page loads.
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
 @@ -675,8 +675,8 @@
@@ -37,3 +38,18 @@
  
          updateSearchBoxTwoSideMargin();
          initializeLogoCoordinator();
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -1337,7 +1337,11 @@
+         var profile = getToolbarDataProvider().getProfile();
+         if (profile == null
+                 || SearchEngineService.getForProfile(profile).shouldShowSearchEngineLogo()) {
+-            locationBarBaseTranslationX += getLocationBarOffsetForFocusAnimation(hasFocus());
++            // tennessine: the address bar's focus, not the toolbar's. After the address bar
++            // loses it, the focus thief inside the location bar keeps the toolbar focused, and
++            // on the new tab page, where the toolbar keeps its address bar, the offset would
++            // shift the URL left until the page commits.
++            locationBarBaseTranslationX += getLocationBarOffsetForFocusAnimation(urlHasFocus());
+         }
+ 
+         boolean isLocationBarRtl = isLocationBarRtl();
