@@ -415,32 +415,51 @@ def publish(apk):
         sys.exit(f'tennessine: no signing key in {FDROID}')
     digest = lambda f: hashlib.sha256(f.read_bytes()).hexdigest()
     have = {digest(f) for d in ('repo', 'archive') for f in (FDROID / d).glob('*.apk')}
-    if digest(apks[0]) not in have:
-        # The versionCode comes from the commit, so a rebuild of a published commit has its
-        # code: it takes the old APK's place, as fdroid wants one APK per code.
-        if not apk:
-            for same in (FDROID / 'repo').glob(f'*_{version_code()}.apk'):
-                same.unlink()
-        shutil.copy2(apks[0], FDROID / 'repo' / apks[0].name)
-    # The archive holds only what this update moves out of repo/: older APKs go.
-    for old in (FDROID / 'archive').glob('*.apk'):
-        old.unlink()
-    run('docker', 'run', '--rm', '-u', f'{os.getuid()}:{os.getgid()}', '-e', 'HOME=/tmp',
-        # The image checks its own fdroidserver checkout, owned by another user.
-        '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory',
-        '-e', 'GIT_CONFIG_VALUE_0=*', '-v', f'{FDROID}:/repo', '-w', '/repo', FDROID_IMAGE,
-        'update', '--rename-apks')
-    releases = github_releases()
-    if releases is None:
-        sys.exit('tennessine: no release tags from origin, which the downloads come from')
-    for file in sorted((FDROID / 'repo').glob('*.apk')) + sorted((FDROID / 'archive').glob('*.apk')):
-        if file.name not in releases:
-            sys.exit(f'tennessine: {file.name} has no GitHub release; release.yml makes it first')
-        repository, tag, name = releases[file.name]
-        assets = subprocess.run(['gh', 'release', 'view', tag, '-R', repository, '--json', 'assets', '-q',
-                                 '.assets[] | "\\(.name) \\(.digest)"'], capture_output=True, text=True).stdout
-        if f'{name} sha256:{digest(file)}' not in assets.splitlines():
-            sys.exit(f'tennessine: the GitHub release {tag} has no {name} with the SHA-256 of {file.name}')
+    # The APKs as they are, put back when anything below fails, as a check refusing an APK with no
+    # GitHub release: a refused publish leaves the repository as it found it, where an APK left in
+    # repo/ would stop the next publish too. The next fdroid update remakes the index.
+    kept = Path(tempfile.mkdtemp(prefix='.kept-', dir=FDROID))
+    for d in ('repo', 'archive'):
+        (kept / d).mkdir()
+        for f in (FDROID / d).glob('*.apk'):
+            os.link(f, kept / d / f.name)
+    try:
+        if digest(apks[0]) not in have:
+            # The versionCode comes from the commit, so a rebuild of a published commit has its
+            # code: it takes the old APK's place, as fdroid wants one APK per code.
+            if not apk:
+                for same in (FDROID / 'repo').glob(f'*_{version_code()}.apk'):
+                    same.unlink()
+            shutil.copy2(apks[0], FDROID / 'repo' / apks[0].name)
+        # The archive holds only what this update moves out of repo/: older APKs go.
+        for old in (FDROID / 'archive').glob('*.apk'):
+            old.unlink()
+        run('docker', 'run', '--rm', '-u', f'{os.getuid()}:{os.getgid()}', '-e', 'HOME=/tmp',
+            # The image checks its own fdroidserver checkout, owned by another user.
+            '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory',
+            '-e', 'GIT_CONFIG_VALUE_0=*', '-v', f'{FDROID}:/repo', '-w', '/repo', FDROID_IMAGE,
+            'update', '--rename-apks')
+        releases = github_releases()
+        if releases is None:
+            sys.exit('tennessine: no release tags from origin, which the downloads come from')
+        for file in sorted((FDROID / 'repo').glob('*.apk')) + sorted((FDROID / 'archive').glob('*.apk')):
+            if file.name not in releases:
+                sys.exit(f'tennessine: {file.name} has no GitHub release; release.yml makes it first')
+            repository, tag, name = releases[file.name]
+            assets = subprocess.run(['gh', 'release', 'view', tag, '-R', repository, '--json', 'assets', '-q',
+                                     '.assets[] | "\\(.name) \\(.digest)"'], capture_output=True, text=True).stdout
+            if f'{name} sha256:{digest(file)}' not in assets.splitlines():
+                sys.exit(f'tennessine: the GitHub release {tag} has no {name} with the SHA-256 of {file.name}')
+    except BaseException:
+        for d in ('repo', 'archive'):
+            for f in (FDROID / d).glob('*.apk'):
+                f.unlink()
+            for f in (kept / d).iterdir():
+                os.replace(f, FDROID / d / f.name)
+        print('tennessine: the repository is as it was', file=sys.stderr)
+        raise
+    finally:
+        shutil.rmtree(kept)
     target = env('FDROID_TARGET')
     host, path = target.split(':', 1)
     run('ssh', host, f'mkdir -p {path}/www {path}/nginx')
