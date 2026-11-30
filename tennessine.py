@@ -39,6 +39,11 @@ build [x64] [--release]
 publish [APK]        puts the APK (default: the local build's arm64 one) in the F-Droid
                      repository, https://packages.zakius.xyz/fdroid/repo, whose downloads
                      come from the GitHub releases: the APK's must have it already.
+test [APK]           the emulator tests, tools/*_test.py, one after another on the emulator
+                     (AVD tennessine, started when no device is attached and stopped again)
+                     with APK installed first, default the local build's x86_64 APK (build
+                     x64): the emulator's ARM translation crashes arm64 Chromium. Exits 1
+                     when any test fails.
 version-code         prints the versionCode a build of the checkout's commit has.
 
 LICENSING: Vanadium's patches are GPL-2.0-only and allow no GPL-3.0 code in the same
@@ -477,6 +482,29 @@ def publish(apk):
     return 0
 
 
+def test(apk):
+    sys.path.insert(0, str(ROOT / 'tools'))
+    from screenshots import adb, device
+    out = ROOT / 'work/build/tennessine/chromium/src/out/release'
+    apks = [Path(apk)] if apk else sorted(out.glob('*-x86_64.apk'))
+    if len(apks) != 1 or not apks[0].is_file():
+        sys.exit(f'tennessine: expected one APK, found {[str(a) for a in apks]}; build x64 makes it')
+    emulator = device()
+    failed = []
+    try:
+        adb('install', '-r', str(apks[0]))
+        for script in sorted((ROOT / 'tools').glob('*_test.py')):
+            print(f'== {script.name}', flush=True)
+            if subprocess.run([sys.executable, str(script)]).returncode:
+                failed.append(script.name)
+    finally:
+        if emulator:
+            adb('emu', 'kill')
+            emulator.wait(timeout=60)
+    print(f'failed: {", ".join(failed)}' if failed else 'all passed')
+    return 1 if failed else 0
+
+
 def main():
     args = sys.argv[1:]
     command = args.pop(0) if args else ''
@@ -496,6 +524,8 @@ def main():
         return build(args[0] if args else '', release)
     if command == 'publish' and len(args) <= 1:
         return publish(args[0] if args else None)
+    if command == 'test' and len(args) <= 1:
+        return test(args[0] if args else None)
     if command == 'version-code' and not args:
         print(version_code())
         return 0
