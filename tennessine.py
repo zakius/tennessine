@@ -377,6 +377,23 @@ def env(name):
 
 
 
+def github_map():
+    """tools/fdroid-nginx.conf's github.map: the name fdroid gives each released APK,
+    <package>_<versionCode>.apk, and its file in the GitHub release, from the release tags on
+    origin (v<version>-<versionCode>, as release.yml names them). None when they can't be read."""
+    git = lambda *args: subprocess.run(['git', '-C', str(ROOT), *args], capture_output=True, text=True)
+    slug = re.search(r'github\.com[:/](.+?)(?:\.git)?/?$', git('remote', 'get-url', 'origin').stdout.strip())
+    tags = git('ls-remote', '--tags', 'origin', 'v*')
+    packages = {a.name.rsplit('_', 1)[0] for a in (FDROID / 'repo').glob('*_*.apk')}
+    if not slug or tags.returncode or len(packages) != 1:
+        return None
+    package = packages.pop()
+    releases = sorted(set(re.findall(r'refs/tags/v(\S+?)-(\d+)(?:\^\{\})?$', tags.stdout, re.M)))
+    return ''.join(f'{package}_{code}.apk https://github.com/{slug[1]}/releases/download/'
+                   f'v{version}-{code}/tennessine-{version}-{code}-arm64.apk;\n'
+                   for version, code in releases)
+
+
 def publish(apk):
     """The repository lives in ~/.local/share/tennessine-fdroid: config.yml, the index signing
     key (keystore.p12, which exists only there: back the folder up), metadata/ and repo/.
@@ -384,7 +401,9 @@ def publish(apk):
     <package>_<versionCode>.apk, keeps the newest 3 in repo/ and moves older ones to archive/
     (emptied of its APKs first, so it holds only the ones just moved),
     and signs the index. repo/ and archive/ then go to FDROID_TARGET/www (HOST:DIR, from .env), served by nginx
-    (tools/fdroid-compose.yaml) behind the host's Traefik. An APK the repository already has is
+    (tools/fdroid-compose.yaml) behind the host's Traefik. A phone with an older index can still
+    download an APK no longer there: nginx sends it to the APK's GitHub release
+    (tools/fdroid-nginx.conf, with github_map()). An APK the repository already has is
     not added again. The repository's own icon is dubna's, as icon.png in that folder:
     fdroid update empties repo/icons and copies it in."""
     out = ROOT / 'work/build/tennessine/chromium/src/out/release'
@@ -412,10 +431,20 @@ def publish(apk):
         'update', '--rename-apks')
     target = env('FDROID_TARGET')
     host, path = target.split(':', 1)
-    run('ssh', host, f'mkdir -p {path}/www')
+    # nginx doesn't start without github.map, so there is one from the start.
+    run('ssh', host, f'mkdir -p {path}/www {path}/nginx && touch {path}/nginx/github.map')
     run('rsync', '-a', '--delete', f'{FDROID}/repo', f'{FDROID}/archive', f'{target}/www/')
+    run('rsync', '-a', str(ROOT / 'tools/fdroid-nginx.conf'), f'{target}/nginx/default.conf')
+    releases = github_map()
+    if releases is None:
+        print('tennessine: no release tags from origin; github.map stays as it was', file=sys.stderr)
+    else:
+        with tempfile.NamedTemporaryFile('w', suffix='.map') as f:
+            f.write(releases)
+            f.flush()
+            run('rsync', '--chmod=644', f.name, f'{target}/nginx/github.map')
     run('rsync', '-a', str(ROOT / 'tools/fdroid-compose.yaml'), f'{target}/compose.yaml')
-    run('ssh', host, f'cd {path} && docker compose up -d --quiet-pull')
+    run('ssh', host, f'cd {path} && docker compose up -d --quiet-pull && docker compose exec -T fdroid nginx -s reload')
     return 0
 
 
