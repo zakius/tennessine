@@ -1,6 +1,6 @@
-# Releases tennessine when a release-* tag is pushed, or by hand: builds the APK, publishes it to
-# the F-Droid repository, then posts a GitHub release with the APK and notes from the commits since
-# the previous one. A merge to main releases nothing. The run releases main's tip, which must
+# Releases tennessine when a release-* tag is pushed, or by hand: builds the APK, posts a GitHub
+# release with the APK and notes from the commits since the previous one, then publishes it to the
+# F-Droid repository, whose downloads come from that release. A merge to main releases nothing. The run releases main's tip, which must
 # contain the tagged commit. It runs on the project's own build machine (runner label
 # "tennessine"), in the main checkout, which has the build tree and the publish settings. Pull
 # requests start nothing: a runner on this machine must never run their code.
@@ -38,8 +38,6 @@ jobs:
       # so a container of that name is such a leftover.
       - name: Build
         run: cd "$MAIN" && flock "$BUILDS_LOCK" sh -c 'podman rm -f --ignore tennessine-build && ./tennessine.py build --release'
-      - name: Publish to the F-Droid repository
-        run: cd "$MAIN" && ./tennessine.py publish
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,9 +45,7 @@ jobs:
           cd "$MAIN"
           apk="$(ls work/build/tennessine/chromium/src/out/release/*-arm64-v8a.apk)"
           version="$(basename "$apk" -arm64-v8a.apk)"
-          # fdroid update names the published APK <package>_<versionCode>.apk.
-          published="$(ls -t ~/.local/share/tennessine-fdroid/repo/*.apk | head -1)"
-          code="${published##*_}"; code="${code%.apk}"
+          code="$(./tennessine.py version-code)"
           tag="v$version-$code"
           asset="$(mktemp -d)/tennessine-$version-$code-arm64.apk"
           cp "$apk" "$asset"
@@ -60,3 +56,9 @@ jobs:
           else
             gh release create "$tag" "$asset" --target "$RELEASE_SHA" --title "tennessine $version ($code)" --notes-file "$notes"
           fi
+      # The token is for checking that the GitHub release has the APK, which the repository's
+      # downloads redirect to.
+      - name: Publish to the F-Droid repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: cd "$MAIN" && ./tennessine.py publish

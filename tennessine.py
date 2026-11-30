@@ -37,7 +37,9 @@ build [x64] [--release]
                      --release: the APK compressed with Zopfli, for publishing (about
                      40 seconds more).
 publish [APK]        puts the APK (default: the local build's arm64 one) in the F-Droid
-                     repository, https://packages.zakius.xyz/fdroid/repo.
+                     repository, https://packages.zakius.xyz/fdroid/repo, whose downloads
+                     come from the GitHub releases: the APK's must have it already.
+version-code         prints the versionCode a build of the checkout's commit has.
 
 LICENSING: Vanadium's patches are GPL-2.0-only and allow no GPL-3.0 code in the same
 program, so nothing GPL-3.0 is built in: not Helium's or Cromite's patches. dubna is used
@@ -377,10 +379,10 @@ def env(name):
 
 
 
-def github_map():
-    """tools/fdroid-nginx.conf's github.map: the name fdroid gives each released APK,
-    <package>_<versionCode>.apk, and its file in the GitHub release, from the release tags on
-    origin (v<version>-<versionCode>, as release.yml names them). None when they can't be read."""
+def github_releases():
+    """The name fdroid gives each released APK, <package>_<versionCode>.apk, and where it is on
+    GitHub, (repository, tag, file), from the release tags on origin (v<version>-<versionCode>,
+    as release.yml names them). None when they can't be read."""
     git = lambda *args: subprocess.run(['git', '-C', str(ROOT), *args], capture_output=True, text=True)
     slug = re.search(r'github\.com[:/](.+?)(?:\.git)?/?$', git('remote', 'get-url', 'origin').stdout.strip())
     tags = git('ls-remote', '--tags', 'origin', 'v*')
@@ -388,10 +390,8 @@ def github_map():
     if not slug or tags.returncode or len(packages) != 1:
         return None
     package = packages.pop()
-    releases = sorted(set(re.findall(r'refs/tags/v(\S+?)-(\d+)(?:\^\{\})?$', tags.stdout, re.M)))
-    return ''.join(f'{package}_{code}.apk https://github.com/{slug[1]}/releases/download/'
-                   f'v{version}-{code}/tennessine-{version}-{code}-arm64.apk;\n'
-                   for version, code in releases)
+    return {f'{package}_{code}.apk': (slug[1], f'v{version}-{code}', f'tennessine-{version}-{code}-arm64.apk')
+            for version, code in re.findall(r'refs/tags/v(\S+?)-(\d+)(?:\^\{\})?$', tags.stdout, re.M)}
 
 
 def publish(apk):
@@ -401,9 +401,10 @@ def publish(apk):
     <package>_<versionCode>.apk, keeps the newest 3 in repo/ and moves older ones to archive/
     (emptied of its APKs first, so it holds only the ones just moved),
     and signs the index. repo/ and archive/ then go to FDROID_TARGET/www (HOST:DIR, from .env), served by nginx
-    (tools/fdroid-compose.yaml) behind the host's Traefik. A phone with an older index can still
-    download an APK no longer there: nginx sends it to the APK's GitHub release
-    (tools/fdroid-nginx.conf, with github_map()). An APK the repository already has is
+    (tools/fdroid-compose.yaml) behind the host's Traefik, without the APKs: nginx sends each
+    download to the same file in its GitHub release (tools/fdroid-nginx.conf, with github.map),
+    so each APK must be there already, as release.yml makes the release first. That holds for an
+    APK no longer in the index too, which a phone with an older one asks for. An APK the repository already has is
     not added again. The repository's own icon is dubna's, as icon.png in that folder:
     fdroid update empties repo/icons and copies it in."""
     out = ROOT / 'work/build/tennessine/chromium/src/out/release'
@@ -429,22 +430,31 @@ def publish(apk):
         '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory',
         '-e', 'GIT_CONFIG_VALUE_0=*', '-v', f'{FDROID}:/repo', '-w', '/repo', FDROID_IMAGE,
         'update', '--rename-apks')
+    releases = github_releases()
+    if releases is None:
+        sys.exit('tennessine: no release tags from origin, which the downloads come from')
+    for file in sorted((FDROID / 'repo').glob('*.apk')) + sorted((FDROID / 'archive').glob('*.apk')):
+        if file.name not in releases:
+            sys.exit(f'tennessine: {file.name} has no GitHub release; release.yml makes it first')
+        repository, tag, name = releases[file.name]
+        assets = subprocess.run(['gh', 'release', 'view', tag, '-R', repository, '--json', 'assets', '-q',
+                                 '.assets[] | "\\(.name) \\(.digest)"'], capture_output=True, text=True).stdout
+        if f'{name} sha256:{digest(file)}' not in assets.splitlines():
+            sys.exit(f'tennessine: the GitHub release {tag} has no {name} with the SHA-256 of {file.name}')
     target = env('FDROID_TARGET')
     host, path = target.split(':', 1)
-    # nginx doesn't start without github.map, so there is one from the start.
-    run('ssh', host, f'mkdir -p {path}/www {path}/nginx && touch {path}/nginx/github.map')
-    run('rsync', '-a', '--delete', f'{FDROID}/repo', f'{FDROID}/archive', f'{target}/www/')
+    run('ssh', host, f'mkdir -p {path}/www {path}/nginx')
+    # The redirects first, then the index naming the APKs, deleting the APKs the server had.
+    with tempfile.NamedTemporaryFile('w', suffix='.map') as f:
+        f.writelines(f'{apk} https://github.com/{repository}/releases/download/{tag}/{name};\n'
+                     for apk, (repository, tag, name) in sorted(releases.items()))
+        f.flush()
+        run('rsync', '--chmod=644', f.name, f'{target}/nginx/github.map')
     run('rsync', '-a', str(ROOT / 'tools/fdroid-nginx.conf'), f'{target}/nginx/default.conf')
-    releases = github_map()
-    if releases is None:
-        print('tennessine: no release tags from origin; github.map stays as it was', file=sys.stderr)
-    else:
-        with tempfile.NamedTemporaryFile('w', suffix='.map') as f:
-            f.write(releases)
-            f.flush()
-            run('rsync', '--chmod=644', f.name, f'{target}/nginx/github.map')
     run('rsync', '-a', str(ROOT / 'tools/fdroid-compose.yaml'), f'{target}/compose.yaml')
     run('ssh', host, f'cd {path} && docker compose up -d --quiet-pull && docker compose exec -T fdroid nginx -s reload')
+    run('rsync', '-a', '--delete', '--delete-excluded', '--exclude=*.apk',
+        f'{FDROID}/repo', f'{FDROID}/archive', f'{target}/www/')
     return 0
 
 
@@ -467,6 +477,9 @@ def main():
         return build(args[0] if args else '', release)
     if command == 'publish' and len(args) <= 1:
         return publish(args[0] if args else None)
+    if command == 'version-code' and not args:
+        print(version_code())
+        return 0
     sys.exit(__doc__)
 
 
