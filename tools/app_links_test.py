@@ -198,8 +198,10 @@ def open_window(app_id):
                                     if t['type'] == 'page' and t['url'] == url), None),
                       30, 'the new window')
     window = Devtools(target['webSocketDebuggerUrl'])
-    wait_for(lambda: evaluate(window, 'document.readyState') == 'complete', 30,
-             'the new window to load')
+    # The target lists the URL while the window still shows its initial
+    # about:blank, which is complete too.
+    wait_for(lambda: evaluate(window, '[location.href, document.readyState].join(" ")')
+             == f'{url} complete', 30, 'the new window to load')
     return window, target['id']
 
 
