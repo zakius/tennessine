@@ -406,8 +406,8 @@ def publish(apk):
     <package>_<versionCode>.apk, keeps the newest 3 in repo/ and moves older ones to archive/
     (emptied of its APKs first, so it holds only the ones just moved),
     and signs the index. repo/ and archive/ then go to FDROID_TARGET/www (HOST:DIR, from .env), served by nginx
-    (tools/fdroid-compose.yaml) behind the host's Traefik, without the APKs: nginx sends each
-    download to the same file in its GitHub release (tools/fdroid-nginx.conf, with github.map),
+    (tools/fdroid-compose.yaml) behind the host's Traefik, without the APKs: nginx fetches each
+    download from the same file in its GitHub release (tools/fdroid-nginx.conf, with github.map),
     so each APK must be there already, as release.yml makes the release first. That holds for an
     APK no longer in the index too, which a phone with an older one asks for. An APK the repository already has is
     not added again. The repository's own icon is dubna's, as icon.png in that folder:

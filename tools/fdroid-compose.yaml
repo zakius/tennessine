@@ -9,6 +9,8 @@ services:
       - ./www:/usr/share/nginx/html/fdroid:ro
       # default.conf (tools/fdroid-nginx.conf) and github.map, from tennessine.py publish
       - ./nginx:/etc/nginx/conf.d:ro
+      # APKs fetched from GitHub (tools/fdroid-nginx.conf)
+      - apk-cache:/var/cache/nginx/apk
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.fdroid.rule=Host(`packages.zakius.xyz`) && PathPrefix(`/fdroid`)"
@@ -17,3 +19,6 @@ services:
       # HSTS like the rest of the host; pkgrepo's compose redirects plain http
       - "traefik.http.routers.fdroid.middlewares=fdroid-hsts"
       - "traefik.http.middlewares.fdroid-hsts.headers.stsSeconds=63072000"
+
+volumes:
+  apk-cache:
