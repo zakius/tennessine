@@ -63,7 +63,15 @@ def run(*args, **kw):
 
 
 def vanadium_version():
-    return re.search(VERSION_RE, (ROOT / 'vanadium/args.gn').read_text())[0]
+    """Chromium's version, from the Vanadium tag the submodule is on (158.0.8127.107.0 is
+    Chromium 158.0.8127.107). Vanadium's args.gn no longer names it. A checkout that lacks the
+    tag fetches the tags once."""
+    describe = ['git', '-C', str(ROOT / 'vanadium'), 'describe', '--tags', '--exact-match']
+    found = subprocess.run(describe, capture_output=True, text=True)
+    if found.returncode:
+        run('git', '-C', str(ROOT / 'vanadium'), 'fetch', '-q', '--tags', 'origin')
+        found = subprocess.run(describe, capture_output=True, text=True, check=True)
+    return re.match(VERSION_RE, found.stdout)[0]
 
 
 # Series sources whose code is GPL-3.0, which Vanadium's GPL-2.0-only license excludes.
@@ -285,7 +293,7 @@ def build_inputs():
     """(prep, src): the hash of what preparing the tree reads, and {tree path: (source, hash)}
     of our new files, dubna's then ours, as apply copies them. A new file that a patch also
     changes counts as a prep input: copying it alone would drop the patch's change."""
-    prep = hashlib.sha256()
+    prep = hashlib.sha256(vanadium_version().encode())
     for top in PREP_INPUTS:
         for path in files_under(top):
             prep.update(str(path.relative_to(ROOT)).encode() + b'\0' + path.read_bytes())
@@ -345,6 +353,7 @@ def build(mode, release):
                          '-w', '/build/tennessine', '-e', f'MODE={mode}',
                          '-e', f'PREPARE={"1" if prepare else ""}',
                          '-e', f'RELEASE={"1" if release else ""}',
+                         '-e', f'VERSION={vanadium_version()}',
                          '-e', f'VERSION_CODE={version_code()}',
                          # A job per CPU of the machine: the system limits the containers'
                          # CPUs by the time of day, and a build that starts under the

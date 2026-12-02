@@ -1,4 +1,4 @@
-# From Titanium's patch.sh (jqssun/android-titanium-browser@dd8d8a9).
+# From Titanium's patch.sh (jqssun/android-titanium-browser@dd8d8a9). Since c4229c0 the settings_overrides API is built and registered on Android, and since cd1c697 extension renderers get SharedArrayBuffers on Android too.
 --- a/chrome/common/extensions/api/_manifest_features.json
 +++ b/chrome/common/extensions/api/_manifest_features.json
 @@ -18,7 +18,7 @@
@@ -10,3 +10,55 @@
    },
    "minimum_chrome_version": {
      "channel": "stable",
+--- a/chrome/browser/extensions/api/BUILD.gn
++++ b/chrome/browser/extensions/api/BUILD.gn
+@@ -51,7 +51,7 @@ group("api_implementations") {
+     "//chrome/browser/extensions/api/processes",
+     "//chrome/browser/extensions/api/reading_list",
+     "//chrome/browser/extensions/api/runtime",
+-    "//chrome/browser/extensions/api/search",
++    "//chrome/browser/extensions/api/search","//chrome/browser/extensions/api/settings_overrides",
+     "//chrome/browser/extensions/api/side_panel",
+     "//chrome/browser/extensions/api/tab_capture",
+     "//chrome/browser/extensions/api/tab_groups",
+--- a/chrome/browser/extensions/api/api_browser_context_keyed_service_factories.cc
++++ b/chrome/browser/extensions/api/api_browser_context_keyed_service_factories.cc
+@@ -18,6 +18,7 @@
+ #include "chrome/browser/extensions/api/processes/processes_api.h"
+ #include "chrome/browser/extensions/api/reading_list/reading_list_event_router_factory.h"
+ #include "chrome/browser/extensions/api/sessions/sessions_api.h"
++#include "chrome/browser/extensions/api/settings_overrides/settings_overrides_api.h"
+ #include "chrome/browser/extensions/api/side_panel/side_panel_service.h"
+ #include "chrome/browser/extensions/api/tab_capture/tab_capture_registry.h"
+ #include "chrome/browser/extensions/api/tab_groups/tab_groups_event_router_factory.h"
+@@ -100,7 +101,7 @@ void EnsureApiBrowserContextKeyedServiceFactoriesBuilt() {
+   extensions::PreferenceAPI::GetFactoryInstance();
+   extensions::ProcessesAPI::GetFactoryInstance();
+   extensions::ReadingListEventRouterFactory::GetInstance();
+-  extensions::SessionsAPI::GetFactoryInstance();
++  extensions::SessionsAPI::GetFactoryInstance();extensions::SettingsOverridesAPI::GetFactoryInstance();
+   extensions::SidePanelService::GetFactoryInstance();
+   extensions::TabCaptureRegistry::GetFactoryInstance();
+   extensions::TabGroupsEventRouterFactory::GetInstance();
+--- a/chrome/browser/extensions/api/settings_overrides/BUILD.gn
++++ b/chrome/browser/extensions/api/settings_overrides/BUILD.gn
+@@ -4,7 +4,7 @@
+ 
+ import("//extensions/buildflags/buildflags.gni")
+ 
+-assert(enable_extensions)
++assert(enable_extensions_core)
+ 
+ source_set("settings_overrides") {
+   sources = [
+--- a/extensions/renderer/dispatcher.cc
++++ b/extensions/renderer/dispatcher.cc
+@@ -340,7 +340,7 @@ Dispatcher::Dispatcher(
+   WebSecurityPolicy::RegisterURLSchemeAsNotAllowingJavascriptURLs(
+       extension_scheme);
+ 
+-#if !BUILDFLAG(IS_ANDROID)
++#if 1
+   // Currently, extensions are only available on desktop, and are process-
+   // separated from regular web contents. Therefore, it is safe to give them
+   // access to SharedArrayBuffers.

@@ -1,4 +1,4 @@
-# From Titanium's patch.sh (jqssun/android-titanium-browser@8516166).
+# From Titanium's patch.sh (jqssun/android-titanium-browser@8516166). Since c4229c0 about:flags has no load-all-tabs-at-startup entry, so the flag can't turn the override off.
 --- a/chrome/browser/chrome_browser_field_trials.cc
 +++ b/chrome/browser/chrome_browser_field_trials.cc
 @@ -128,7 +128,16 @@
@@ -19,3 +19,15 @@
    // Nota bene: Anything here is expected to be short-lived, unless deemed too
    // risky to launch to non-desktop platforms. New features being added here
    // should be the exception, and not the norm. Instead, you should place the
+--- a/chrome/browser/about_flags.cc
++++ b/chrome/browser/about_flags.cc
+@@ -8485,9 +8485,6 @@ const FeatureEntry kFeatureEntries[] = {
+      FEATURE_VALUE_TYPE(features::kStrictOriginIsolation)},
+ 
+ #if BUILDFLAG(IS_ANDROID)
+-    {"load-all-tabs-at-startup", flag_descriptions::kLoadAllTabsAtStartupName,
+-     flag_descriptions::kLoadAllTabsAtStartupDescription, kOsAndroid,
+-     FEATURE_VALUE_TYPE(chrome::android::kLoadAllTabsAtStartup)},
+     {"lock-controls-on-tablets-v2",
+      flag_descriptions::kLockTopControlsOnLargeTabletsV2Name,
+      flag_descriptions::kLockTopControlsOnLargeTabletsV2Description, kOsAndroid,

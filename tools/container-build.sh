@@ -4,9 +4,10 @@
 # x86_64. PREPARE=1 when the tree isn't prepared for these inputs (tennessine.py compares them
 # with the tree's .tennessine-prepared.json); otherwise tennessine.py has copied in any changed
 # src/ file.
-# VERSION_CODE is the APK's versionCode, RELEASE=1 compresses it with Zopfli. /keys holds the
-# signing key.
+# VERSION is Chromium's version, VERSION_CODE the APK's versionCode, RELEASE=1 compresses it
+# with Zopfli. /keys holds the signing key.
 set -e
+: "${VERSION:?tennessine.py passes the Chromium version}"
 # The published APKs' signing key (tennessine.py mounts it): a new one would make every
 # installed copy refuse the update.
 [ -f /keys/test.jks ] && [ -f /keys/local.properties ] || { echo "no signing key in /keys" >&2; exit 1; }
@@ -16,7 +17,6 @@ source common.sh
 SCRIPT_DIR=$PWD
 # The time each step starts, for finding where a slow build spends it.
 step() { echo "[$(date +%T)] $*"; }
-VERSION=$(grep -m1 -o "[0-9]\+\(\.[0-9]\+\)\{3\}" vanadium/args.gn)
 [ -d depot_tools ] || git clone -q --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git
 [ -f depot_tools/python3_bin_reldir.txt ] || (cd depot_tools && ./ensure_bootstrap)
 export PATH="$PWD/depot_tools:$PATH"

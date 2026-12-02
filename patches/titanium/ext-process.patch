@@ -1,0 +1,12 @@
+# From Titanium's patch.sh (jqssun/android-titanium-browser@cbed49d). A crashed extension is reloaded after 3 seconds, unless its process crashed within a minute of starting.
+--- a/chrome/browser/extensions/extension_service.cc
++++ b/chrome/browser/extensions/extension_service.cc
+@@ -813,7 +813,7 @@ void ExtensionService::OnExtensionHostRenderProcessGone(
+       FROM_HERE, base::BindOnce(&ExtensionRegistrar::TerminateExtension,
+                                 extension_registrar_->GetWeakPtr(),
+                                 extension_host->extension_id()));
+-}
++content::RenderProcessHost* process = extension_host->render_process_host(); if (process && base::TimeTicks::Now() - process->GetProcessLaunchedTime() < base::Minutes(1)) return; base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE, base::BindOnce([](base::WeakPtr<ExtensionService> service, const ExtensionId& id) { if (service && !g_browser_process->IsShuttingDown() && service->registry_->terminated_extensions().Contains(id)) service->extension_registrar_->ReloadExtensionWithQuietFailure(id); }, weak_ptr_factory_.GetWeakPtr(), extension_host->extension_id()), base::Seconds(3));}
+ 
+ void ExtensionService::OnRenderProcessHostCreated(
+     content::RenderProcessHost* host) {

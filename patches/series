@@ -25,6 +25,7 @@ patches/titanium/ext-pin.patch
 patches/tennessine/extensions-menu-button-when-nothing-pinned.patch
 patches/titanium/ext-incognito.patch
 patches/titanium/ext-process-priority.patch
+patches/titanium/ext-process.patch
 patches/titanium/ext-settings-override.patch
 patches/titanium/ext-dialog.patch
 patches/titanium/ext-locale.patch

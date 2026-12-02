@@ -1,7 +1,16 @@
-# From Titanium's patch.sh (jqssun/android-titanium-browser@8516166).
+# From Titanium's patch.sh (jqssun/android-titanium-browser@8516166). Since c4229c0 a restored new tab page loads as browser-initiated, so an extension's override can take it, and the home surface tracker exists from the start.
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
-@@ -2744,7 +2744,7 @@
+@@ -711,7 +711,7 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+     private @Nullable SendTabToSelfBackPressHandler mSendTabToSelfBackPressHandler;
+     private @Nullable MinimizeAppAndCloseTabBackPressHandler
+             mMinimizeAppAndCloseTabBackPressHandler;
+-    private @Nullable HomeSurfaceTracker mHomeSurfaceTracker;
++    private @Nullable HomeSurfaceTracker mHomeSurfaceTracker = new HomeSurfaceTracker();
+     private final TabSwitcherBackPressHandlerManager mDragHandlerManager =
+             new TabSwitcherBackPressHandlerManager();
+ 
+@@ -2803,7 +2803,7 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
                  boolean isTabNtp = isTabRegularNtp(currentTab);
                  boolean isTabWebUiNtp = UrlOverrideUtils.isWebUiNtpOverrideEnabled();
                  assumeNonNull(currentTab);
@@ -10,3 +19,16 @@
                      // This will be a NTP, but the native page hasn't been created yet. Need to wait
                      // for this to be created before allowing the toolbar to draw. The WebUI NTP is
                      // not a native Tab, so we don't wait for it to be created, otherwise it hangs
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabPersistentStoreImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabPersistentStoreImpl.java
+@@ -932,8 +932,8 @@ public class TabPersistentStoreImpl implements TabPersistentStore {
+                 }
+             }
+             LoadUrlParams params = new LoadUrlParams(tabToRestore.url);
+-            params.setIsRendererInitiated(true);
+-            params.setInitiatorOrigin(Origin.createOpaqueOrigin());
++            if (!UrlUtilities.isNtpUrl(tabToRestore.url)) { params.setIsRendererInitiated(true);
++            params.setInitiatorOrigin(Origin.createOpaqueOrigin()); }
+             tab =
+                     tabCreator.createNewTab(
+                             params, TabLaunchType.FROM_RESTORE, /* parent= */ null, restoredIndex);

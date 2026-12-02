@@ -1,4 +1,4 @@
-# From Titanium's patch.sh (jqssun/android-titanium-browser@dd8d8a9).
+# From Titanium's patch.sh (jqssun/android-titanium-browser@dd8d8a9). Since c4229c0 a popup stays open while its file chooser is up, and asks for Android permissions through the activity's window.
 diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionListCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionListCoordinator.java
 index d9da4869..76e98f16 100644
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionListCoordinator.java
@@ -40,3 +40,25 @@ index 2740f9c9..a8612230 100644
                          actionId,
                          contents,
                          mContextMenuPopulatorFactory,
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionPopup.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionPopup.java
+index 157f6a2..344b3f3 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionPopup.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionPopup.java
+@@ -125,7 +125,7 @@ class ExtensionActionPopup implements Destroyable {
+                         /* listenToActivityState= */ true,
+                         NullUtil.assumeNonNull(windowAndroid.getIntentRequestTracker()),
+                         /* insetObserver= */ null,
+-                        /* occlusionTrackingAllowed= */ true) {
++                        /* occlusionTrackingAllowed= */ true) { @Override public void requestPermissions(String[] permissions, org.chromium.ui.permissions.PermissionCallback callback) { windowAndroid.requestPermissions(permissions, callback); }
+                     @Override
+                     public @Nullable ModalDialogManager getModalDialogManager() {
+                         return windowAndroid.getModalDialogManager();
+@@ -157,7 +157,7 @@ class ExtensionActionPopup implements Destroyable {
+                                 activity.getWindow().getDecorView(),
+                                 new ColorDrawable(Color.WHITE),
+                                 () -> mThinWebView.getView(),
+-                                new ViewRectProvider(anchorView))
++                                new ViewRectProvider(anchorView) { @Override public boolean onPreDraw() { return org.chromium.ui.base.SelectFileDialog.isSelectingFile(mPopupWindowAndroid) || super.onPreDraw(); } })
+                         .setHorizontalOverlapAnchor(true)
+                         // The popup should close on focus loss only if it's not being inspected.
+                         // Otherwise, opening the devtools window would automatically close the
