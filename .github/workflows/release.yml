@@ -49,9 +49,11 @@ jobs:
           version="$(basename "$apk" -arm64-v8a.apk)"
           code="$(./tennessine.py version-code)"
           tag="v$version-$code"
-          asset="$(mktemp -d)/tennessine-$version-$code-arm64.apk"
+          # The runner's temp directory is on disk: /tmp is a tmpfs with a per-user quota that
+          # other work fills, and the APK is about 200 MB.
+          asset="$(mktemp -d -p "$RUNNER_TEMP")/tennessine-$version-$code-arm64.apk"
           cp "$apk" "$asset"
-          notes="$(mktemp)"
+          notes="$(mktemp -p "$RUNNER_TEMP")"
           dubna/tools/release_notes.py . --skip docs/ '*.md' .github/ > "$notes"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$asset" --clobber
