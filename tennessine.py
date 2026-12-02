@@ -478,7 +478,8 @@ def publish(apk):
     host, path = target.split(':', 1)
     run('ssh', host, f'mkdir -p {path}/www {path}/nginx')
     # The redirects first, then the index naming the APKs, deleting the APKs the server had.
-    with tempfile.NamedTemporaryFile('w', suffix='.map') as f:
+    # Beside the repository, on disk: the host's /tmp is a tmpfs with a quota that other work fills.
+    with tempfile.NamedTemporaryFile('w', suffix='.map', dir=FDROID) as f:
         f.writelines(f'{apk} https://github.com/{repository}/releases/download/{tag}/{name};\n'
                      for apk, (repository, tag, name) in sorted(releases.items()))
         f.flush()
