@@ -11,6 +11,9 @@
 # - web_contents_state.cc: a tab restores in its container after a restart.
 # - android_live_tab_context.cc, session_restore_android.cc: a closed tab reopens in it.
 # - chrome/android/BUILD.gn, chrome_java_ext_sources.gni: our Java and its JNI.
+# - host_zoom_map_impl.cc: containers share the default partition's zoom levels, as in Firefox;
+#   Chromium keeps one HostZoomMap per partition. Not in dubna's patch: Helium's Brave containers
+#   change the same function in oganesson.
 # The Android strings are ours, with Polish; dubna's are in src/chrome/app/oganesson_strings.grdp.
 --- a/chrome/android/BUILD.gn
 +++ b/chrome/android/BUILD.gn
@@ -292,3 +295,30 @@
      }
  
      /**
+--- a/content/browser/host_zoom_map_impl.cc
++++ b/content/browser/host_zoom_map_impl.cc
+@@ -16,9 +16,11 @@
+ #include "content/browser/renderer_host/navigation_entry_impl.h"
+ #include "content/browser/renderer_host/render_frame_host_impl.h"
+ #include "content/browser/renderer_host/render_process_host_impl.h"
++#include "content/browser/storage_partition_impl.h"
+ #include "content/browser/web_contents/web_contents_impl.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_thread.h"
++#include "content/public/browser/containers_partition.h"
+ #include "content/public/browser/content_browser_client.h"
+ #include "content/public/browser/host_zoom_map.h"
+ #include "content/public/browser/render_frame_host.h"
+@@ -122,6 +124,12 @@ HostZoomMap* HostZoomMap::GetForStoragePartition(
+     StoragePartition* storage_partition) {
+   CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M160);
+   CHECK(storage_partition);
++  // Containers keep the default partition's zoom levels, as in Firefox.
++  if (IsContainersPartition(storage_partition->GetConfig())) {
++    storage_partition = static_cast<StoragePartitionImpl*>(storage_partition)
++                            ->browser_context()
++                            ->GetDefaultStoragePartition();
++  }
+   return storage_partition->GetHostZoomMap();
+ }
+ 
