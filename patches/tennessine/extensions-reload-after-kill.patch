@@ -1,8 +1,25 @@
-# An extension whose process Android ends (or that crashes) is loaded again 10 seconds later. Desktop
-# Chromium offers that in a crash bubble, which phones don't have.
+# An extension whose process Android ends (or that crashes) is loaded again 10 seconds later, if it
+# is still off then, up to 3 times a run. Desktop Chromium offers that in a crash bubble, which
+# phones don't have.
 --- a/chrome/browser/extensions/extension_service.cc
 +++ b/chrome/browser/extensions/extension_service.cc
-@@ -813,6 +813,19 @@
+@@ -8,6 +8,7 @@
+ 
+ #include <algorithm>
+ #include <iterator>
++#include <map>
+ #include <memory>
+ #include <optional>
+ #include <set>
+@@ -22,6 +23,7 @@
+ #include "base/functional/callback.h"
+ #include "base/location.h"
+ #include "base/metrics/histogram_functions.h"
++#include "base/no_destructor.h"
+ #include "base/observer_list.h"
+ #include "base/one_shot_event.h"
+ #include "base/stl_util.h"
+@@ -813,6 +815,32 @@ void ExtensionService::OnExtensionHostRenderProcessGone(
        FROM_HERE, base::BindOnce(&ExtensionRegistrar::TerminateExtension,
                                  extension_registrar_->GetWeakPtr(),
                                  extension_host->extension_id()));
@@ -11,13 +28,26 @@
 +  // tennessine: Android ends a background app's processes when it needs
 +  // memory, extensions' too, and a phone has no crash bubble to reload them
 +  // from: uBlock Origin would stay off until the next start. Load it again
-+  // after a pause, so one that crashes at once restarts every 10 s at most.
-+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
-+      FROM_HERE,
-+      base::BindOnce(&ExtensionRegistrar::ReloadExtensionWithQuietFailure,
-+                     extension_registrar_->GetWeakPtr(),
-+                     extension_host->extension_id()),
-+      base::Seconds(10));
++  // after a pause, at most 3 times a run, so one that keeps crashing stops.
++  static base::NoDestructor<std::map<ExtensionId, int>> reloads;
++  int& count = (*reloads)[extension_host->extension_id()];
++  if (count < 3) {
++    ++count;
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
++        FROM_HERE,
++        base::BindOnce(
++            [](base::WeakPtr<ExtensionService> service, const ExtensionId& id) {
++              // Not when it was loaded again, updated or removed meanwhile,
++              // or another of its hosts going already reloaded it.
++              if (service &&
++                  service->registry_->terminated_extensions().Contains(id)) {
++                service->extension_registrar_->ReloadExtensionWithQuietFailure(
++                    id);
++              }
++            },
++            AsExtensionServiceWeakPtr(), extension_host->extension_id()),
++        base::Seconds(10));
++  }
 +#endif
  }
  

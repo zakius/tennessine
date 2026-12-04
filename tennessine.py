@@ -43,8 +43,9 @@ test [APK]           the emulator tests, tools/*_test.py, one after another on t
 version-code         prints the versionCode a build of the checkout's commit has.
 
 LICENSING: GPL-3.0 (LICENSE). Chromium (BSD) with Helium's core patches (GPL-3.0; the
-ungoogled-chromium and inox ones BSD, the Bromite one GPL-3.0), our own code (GPL-2.0-or-later)
-and dubna (GPL-2.0 or GPL-3.0, used under GPL-3.0). No Vanadium or Titanium code is left.
+ungoogled-chromium and inox ones BSD, the Bromite one GPL-3.0), our own code (GPL-2.0-or-later
+or BSD-style, as each file says) and dubna (GPL-2.0 or GPL-3.0, used under GPL-3.0). No
+Vanadium or Titanium code is left.
 uBlock Origin (GPL-3.0, Helium's build) is a separate program that the browser downloads and
 installs on first run (src/chrome/browser/ublock_installer).
 """
