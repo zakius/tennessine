@@ -16,6 +16,7 @@ helium/patches/helium/core/search/engine-defaults.patch
 helium/patches/helium/core/search/break-favicons.patch
 helium/patches/helium/core/search/add-kagi-image-search.patch
 helium/patches/helium/core/search/fix-brave-name.patch
+patches/tennessine/helium-google-android.patch
 
 # Extensions: the puzzle button stays while no extension is pinned.
 patches/tennessine/extensions-menu-button-when-nothing-pinned.patch
