@@ -23,7 +23,7 @@
                                                          mTabModelSelector,
 --- a/chrome/browser/chrome_browser_field_trials.cc
 +++ b/chrome/browser/chrome_browser_field_trials.cc
-@@ -128,7 +128,21 @@ void ChromeBrowserFieldTrials::RegisterFeatureOverrides(
+@@ -128,7 +128,24 @@ void ChromeBrowserFieldTrials::RegisterFeatureOverrides(
    variations::FeatureOverrides feature_overrides(*feature_list);
  
  #if BUILDFLAG(IS_ANDROID)
@@ -42,11 +42,14 @@
 +  feature_overrides.EnableFeature(chrome::android::kChromeNativeUrlOverriding);
 +  // Extensions' tab code needs every tab's WebContents, restored tabs' too.
 +  feature_overrides.EnableFeature(chrome::android::kLoadAllTabsAtStartup);
++  // Extensions' Safety Check: an extension from outside the Chrome Web Store, uBlock Origin's
++  // installer or addons.mozilla.org, is not a reason to offer removing it.
++  feature_overrides.DisableFeature(features::kSafetyHubExtensionsOffStoreTrigger);
 +#if 0  // tennessine: desktop Android's overrides, see above.
    // Nota bene: Anything here is expected to be short-lived, unless deemed too
    // risky to launch to non-desktop platforms. New features being added here
    // should be the exception, and not the norm. Instead, you should place the
-@@ -380,7 +394,7 @@ void ChromeBrowserFieldTrials::RegisterFeatureOverrides(
+@@ -380,7 +397,7 @@ void ChromeBrowserFieldTrials::RegisterFeatureOverrides(
    // LFF devices.
    feature_overrides.EnableFeature(features::kAndroidDevToolsFrontend);
  
