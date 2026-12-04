@@ -1,6 +1,7 @@
 # Android without Google's account, feed and fonts. Our own minimal version of what Vanadium did:
 # - no first run (Google's terms, sign-in and metrics pages);
 # - Settings without Google sign-in, "You and Google" or Google services: Firefox Sync heads it;
+# - no "Sign in to Chrome" promos (Autofill settings, new tab page, bookmarks, history);
 # - no Discover feed under the new tab page, and its tips about Chrome's features off by default;
 # - no Google Sans from Play Services' font provider at startup.
 --- a/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
@@ -94,3 +95,14 @@
    registry->RegisterBooleanPref(kEnableSnippetsByDse, true);
  }
  
+--- a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/signin_promo/SigninPromoMediator.java
++++ b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/signin_promo/SigninPromoMediator.java
+@@ -155,6 +155,8 @@
+     }
+ 
+     boolean canShowPromo() {
++        // tennessine: no Google sign-in, so no promos for it.
++        if ((true)) return false;
+         if (!mProfileDataCache.getAccounts().isFulfilled()
+                 || !mSigninManager.didAccountsFetchSucceed()) {
+             // If accounts are not available in ProfileDataCache yet, then don't shown the
