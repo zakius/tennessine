@@ -9,6 +9,7 @@
 
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/logging.h"
 #include "base/one_shot_event.h"
 #include "base/strings/string_number_conversions.h"
@@ -17,10 +18,12 @@
 #include "base/values.h"
 #include "base/version.h"
 #include "chrome/browser/profiles/profile.h"
+#include "components/browser_traffic/browser_traffic.h"
 #include "components/pref_registry/pref_registry_syncable.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/storage_partition.h"
 #include "crypto/hash.h"
+#include "extensions/browser/api/storage/ublock_managed_storage.h"
 #include "extensions/browser/crx_installer.h"
 #include "extensions/browser/extension_file_task_runner.h"
 #include "extensions/browser/extension_registrar.h"
@@ -58,7 +61,7 @@ constexpr char kZipRoot[] = "uBlock0.chromium";
 // The public key behind the extension ID Helium's built-in copy has, which
 // keeps the settings it saved under that ID. The installer adds it to the
 // manifest.
-constexpr char kId[] = "blockjmkbacgjkknlgpkjjiijinjdanf";
+constexpr auto& kId = extensions::kUBlockId;
 constexpr char kKey[] =
     "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyqQYDhKkM6NlQjOgb11DpHQHsqvK"
     "4IMPDIDhvmR47JDGOrf/UyI6+wmx9MfMuqzUBFigip+57UUr+mWoWtI4eNga1zKb8wEphTDm"
@@ -85,8 +88,22 @@ constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
       }
       policy {
         cookies_allowed: NO
-        setting: "Removing uBlock Origin stops it."
+        setting: "Removing uBlock Origin stops it, and so does Settings > "
+          "Privacy and security > Browser traffic, while its Content-blocker "
+          "lists don't download automatically and directly."
       })");
+
+// Browser traffic's content-blocker row covers uBO too: the release downloads
+// only while the row downloads automatically, and directly, as GitHub is not
+// on the user's server.
+bool MayDownload() {
+  const PrefService* local_state = browser_traffic::GetLocalState();
+  const browser_traffic::Row row = browser_traffic::Row::kContentBlocker;
+  return local_state &&
+         browser_traffic::GetRoute(*local_state, row) ==
+             browser_traffic::Route::kDirect &&
+         browser_traffic::FetchesAutomatically(*local_state, row);
+}
 
 // On the extension file task runner: checks the zip and unpacks it next to
 // itself, returning the extension's folder, or nothing on failure.
@@ -112,6 +129,15 @@ UBlockInstaller::UBlockInstaller(Profile* profile) : profile_(profile) {
   extensions::ExtensionSystem::Get(profile)->ready().Post(
       FROM_HERE, base::BindOnce(&UBlockInstaller::OnExtensionsReady,
                                 weak_factory_.GetWeakPtr()));
+  if (PrefService* local_state = browser_traffic::GetLocalState()) {
+    traffic_registrar_.Init(local_state);
+    browser_traffic::AddObserver(
+        traffic_registrar_,
+        base::BindRepeating(&UBlockInstaller::OnTrafficChanged,
+                            base::Unretained(this)),
+        base::DoNothing());
+    managed_state_ = extensions::UBlockManagedState();
+  }
 }
 
 UBlockInstaller::~UBlockInstaller() = default;
@@ -142,6 +168,12 @@ void UBlockInstaller::OnExtensionsReady() {
   if (!installed && !prefs->GetString(kInstalledVersionPref).empty()) {
     return;  // The user removed it.
   }
+  // Once per start, unless the download fails; OnTrafficChanged() comes back
+  // when the row changes.
+  if (started_ || !MayDownload()) {
+    return;
+  }
+  started_ = true;
   auto request = std::make_unique<network::ResourceRequest>();
   request->url = GURL(kUrl);
   request->credentials_mode = network::mojom::CredentialsMode::kOmit;
@@ -159,6 +191,7 @@ void UBlockInstaller::OnExtensionsReady() {
 void UBlockInstaller::OnDownloaded(base::FilePath zip) {
   loader_.reset();
   if (zip.empty()) {
+    started_ = false;
     if (++failed_downloads_ <= 3) {
       base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
           FROM_HERE,
@@ -207,6 +240,21 @@ void UBlockInstaller::OnUnpacked(base::FilePath extension_dir) {
       },
       weak_factory_.GetWeakPtr(), extension_dir.DirName()));
   installer->InstallUnpackedCrx(kId, kKey, extension_dir);
+}
+
+void UBlockInstaller::OnTrafficChanged() {
+  if (extensions::ExtensionSystem::Get(profile_)->ready().is_signaled()) {
+    OnExtensionsReady();
+  }
+  std::string state = extensions::UBlockManagedState();
+  if (state == managed_state_) {
+    return;
+  }
+  managed_state_ = std::move(state);
+  if (extensions::ExtensionRegistry::Get(profile_)->enabled_extensions().Contains(
+          kId)) {
+    extensions::ExtensionRegistrar::Get(profile_)->ReloadExtension(kId);
+  }
 }
 
 // static

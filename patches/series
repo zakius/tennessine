@@ -3,20 +3,45 @@
 # Helium's cross-platform core (GPL-3.0, BSD for the ungoogled-chromium ones), in Helium's order.
 # Desktop UI and settings (helium/ui, helium/settings) and desktop-only patches stay out.
 helium/patches/inox-patchset/disable-autofill-download-manager.patch
+helium/patches/iridium-browser/safe-browsing-disable-reporting.patch
+helium/patches/ungoogled-chromium/disable-google-host-detection.patch
+helium/patches/ungoogled-chromium/disable-profile-avatar-downloading.patch
 helium/patches/ungoogled-chromium/disable-domain-reliability.patch
+helium/patches/ungoogled-chromium/block-trk-and-subdomains.patch
 helium/patches/ungoogled-chromium/disable-gaia.patch
 helium/patches/ungoogled-chromium/disable-fonts-googleapis-references.patch
+helium/patches/ungoogled-chromium/disable-webstore-urls.patch
+helium/patches/ungoogled-chromium/fix-learn-doubleclick-hsts.patch
+helium/patches/ungoogled-chromium/disable-webrtc-log-uploader.patch
 helium/patches/ungoogled-chromium/disable-network-time-tracker.patch
+helium/patches/ungoogled-chromium/block-requests.patch
 helium/patches/ungoogled-chromium/extensions-manifestv2.patch
 helium/patches/ungoogled-chromium/remove-navigation-source-param.patch
 helium/patches/bromite/disable-fetching-field-trials.patch
+helium/patches/inox-patchset/modify-default-prefs.patch
+helium/patches/ungoogled-chromium/disable-intranet-redirect-detector.patch
+# Helium's services: what the browser downloads by itself goes where browser traffic says
+# (dubna's browser-traffic.patch, below), never to Helium's host.
+helium/patches/helium/core/services-prefs.patch
 # Search engines: DuckDuckGo by default, Google kept without its tracking parameters.
 helium/patches/helium/core/search/restore-google.patch
 helium/patches/helium/core/search/engine-defaults.patch
 helium/patches/helium/core/search/break-favicons.patch
 helium/patches/helium/core/search/add-kagi-image-search.patch
 helium/patches/helium/core/search/fix-brave-name.patch
+# Helium's services, continued: Chrome Web Store installs and updates, update checks again (which
+# block-requests and disable-webstore-urls stop), the Privacy Sandbox's ad APIs, and component
+# updates (an allowlist).
+patches/tennessine/helium-proxy-extension-downloads.patch
+helium/patches/helium/core/reenable-update-checks.patch
+helium/patches/helium/core/disable-ad-topics-and-etc.patch
+patches/tennessine/helium-component-updates.patch
+# Browser traffic, from dubna: what the browser downloads by itself, and which way it goes.
+dubna/patches/browser-traffic.patch
 patches/tennessine/helium-google-android.patch
+# What Android asks Google for that desktop doesn't: popular sites, optimization guide models,
+# and Safe Browsing through Google Play services, off.
+patches/tennessine/google-traffic-android.patch
 
 # Extensions: the puzzle button stays while no extension is pinned.
 patches/tennessine/extensions-menu-button-when-nothing-pinned.patch
@@ -45,6 +70,7 @@ patches/tennessine/firefox-sync-receive-tabs.patch
 # Settings. Firefox Sync's passwords go there.
 patches/tennessine/local-passwords.patch
 patches/tennessine/local-passwords-ui.patch
+patches/tennessine/offer-to-save-passwords.patch
 patches/tennessine/recent-tabs-empty-state.patch
 
 # No saved history from dubna.
@@ -105,3 +131,6 @@ patches/tennessine/omnibox-match-icons.patch
 # Android without Google sign-in, feed and fonts, and the name tennessine.
 patches/tennessine/degoogle-android.patch
 patches/tennessine/branding.patch
+# Settings > Privacy and security > Browser traffic (src/chrome/browser/browser_traffic/android),
+# and the rows only Android has: DRM's MediaDrm provisioning and uBlock Origin's filter lists.
+patches/tennessine/browser-traffic.patch

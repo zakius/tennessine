@@ -1,0 +1,174 @@
+# Browser traffic on Android (dubna's browser-traffic.patch wires what both browsers share). Settings >
+# Privacy and security > Browser traffic is BrowserTrafficSettings.java, on a JNI bridge
+# (src/chrome/browser/browser_traffic/android). Helium's helpers follow its server and rows. The rows
+# only Android has: DRM is MediaDrm provisioning, which asks Google's server, so pre-provisioning at
+# startup waits for an Automatic row and otherwise runs when a page needs it; Content-blocker lists
+# reach uBlock Origin through its managed storage (src/extensions/browser/api/storage), and the
+# installer reloads uBO when the row changes.
+--- a/components/helium_services/helium_services_helpers.cc
++++ b/components/helium_services/helium_services_helpers.cc
+@@ -75,12 +75,18 @@
+ }
+ 
+ bool ShouldAccessServices(const PrefService& prefs) {
+-    return prefs.GetBoolean(prefs::kHeliumServicesEnabled);
++    const PrefService* local_state = browser_traffic::GetLocalState();
++    return local_state && browser_traffic::GetServer(*local_state);
+ }
+ 
++// tennessine: Chrome Web Store installs waiting in PendingExtensionManager
++// download from GetExtensionUpdateURL(), direct or through the server, unless
++// the extensions row is idle.
+ bool ShouldAccessExtensionService(const PrefService& prefs) {
+-    return ShouldAccessServices(prefs) &&
+-            prefs.GetBoolean(prefs::kHeliumExtProxyEnabled);
++    const PrefService* local_state = browser_traffic::GetLocalState();
++    return local_state &&
++           !browser_traffic::IsIdle(*local_state,
++                                    browser_traffic::Row::kExtensions);
+ }
+ 
+ GURL GetExtensionUpdateURL(const PrefService& prefs) {
+@@ -108,8 +114,13 @@
+ }
+ 
+ bool ShouldAccessComponentUpdateService(const PrefService& prefs) {
+-    return ShouldAccessServices(prefs) &&
+-            HasAcceptedSchema(prefs, 1);
++    // tennessine: components go where their rows of browser traffic say
++    // (ChromeConfigurator::UpdateUrlFor); none of them is idle.
++    const PrefService* local_state = browser_traffic::GetLocalState();
++    return local_state &&
++           !browser_traffic::IsIdle(*local_state,
++                                    browser_traffic::Row::kCertificates) &&
++           !browser_traffic::IsIdle(*local_state, browser_traffic::Row::kDrm);
+ }
+ 
+ constexpr char kComponentServerUrl[] = "https://components.helium.computer/";
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1050,6 +1050,8 @@
+   deps = [
+     # dubna: browser traffic's monitor.
+     "//chrome/browser/browser_traffic",
++    # tennessine: its Settings page's JNI (BrowserTrafficSettings.java).
++    "//chrome/browser/browser_traffic/android",
+     ":active_use_util",
+     ":after_startup_task_utils",
+     ":bad_message",
+--- a/chrome/browser/media/android/cdm/media_drm_origin_id_manager.cc
++++ b/chrome/browser/media/android/cdm/media_drm_origin_id_manager.cc
+@@ -30,6 +30,7 @@
+ #include "base/values.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/net/system_network_context_manager.h"
++#include "components/browser_traffic/browser_traffic.h"
+ #include "components/prefs/pref_registry_simple.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/prefs/scoped_user_pref_update.h"
+@@ -547,6 +548,15 @@
+   if (is_provisioning_)
+     return;
+ 
++  // tennessine: browser traffic's DRM row. Provisioning asks Google's server;
++  // set to download on request, it waits until a page needs an origin ID
++  // (GetOriginId()).
++  const PrefService* local_state = browser_traffic::GetLocalState();
++  if (!local_state || !browser_traffic::FetchesAutomatically(
++                          *local_state, browser_traffic::Row::kDrm)) {
++    return;
++  }
++
+   ResumePreProvisionIfNecessary();
+ }
+ 
+--- a/extensions/browser/api/storage/BUILD.gn
++++ b/extensions/browser/api/storage/BUILD.gn
+@@ -46,6 +46,10 @@
+     "storage_frontend.h",
+     "storage_utils.cc",
+     "storage_utils.h",
++
++    # tennessine: browser traffic's content-blocker row, for uBlock Origin.
++    "ublock_managed_storage.cc",
++    "ublock_managed_storage.h",
+     "value_store_cache.cc",
+     "value_store_cache.h",
+     "value_store_util.cc",
+@@ -58,6 +62,8 @@
+     ":settings_namespace",
+     ":settings_observer",
+     "//base",
++    "//components/browser_traffic",
++    "//components/helium_services",
+     "//components/keyed_service/content",
+     "//components/value_store",
+     "//content/public/browser",
+--- a/extensions/browser/api/storage/storage_frontend.cc
++++ b/extensions/browser/api/storage/storage_frontend.cc
+@@ -29,6 +29,7 @@
+ #include "extensions/browser/api/storage/local_value_store_cache.h"
+ #include "extensions/browser/api/storage/storage_area_namespace.h"
+ #include "extensions/browser/api/storage/storage_utils.h"
++#include "extensions/browser/api/storage/ublock_managed_storage.h"
+ #include "extensions/browser/event_router.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_system.h"
+@@ -278,6 +279,8 @@
+ 
+   if (success) {
+     get_result.data = result.PassSettings();
++    // tennessine: what uBlock Origin reads of browser traffic.
++    AddUBlockManagedStorage(extension_id, storage_area, *get_result.data);
+   }
+ 
+   std::move(callback).Run(std::move(get_result));
+--- a/chrome/android/java/res/xml/privacy_preferences.xml
++++ b/chrome/android/java/res/xml/privacy_preferences.xml
+@@ -74,6 +74,11 @@
+         android:title="@string/settings_secure_dns_title"
+         android:fragment="org.chromium.chrome.browser.privacy.secure_dns.SecureDnsSettings" />
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
++        android:key="browser_traffic"
++        android:title="@string/browser_traffic_settings_title"
++        android:summary="@string/browser_traffic_settings_summary"
++        android:fragment="org.chromium.chrome.browser.browser_traffic.BrowserTrafficSettings" />
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+         android:key="javascript_optimizer"
+         android:title="@string/website_settings_privacy_and_security_javascript_optimizer_row_label"
+         android:fragment="org.chromium.components.browser_ui.site_settings.SingleCategorySettings" />
+--- a/chrome/browser/ui/android/strings/tennessine_strings.grdp
++++ b/chrome/browser/ui/android/strings/tennessine_strings.grdp
+@@ -44,4 +44,10 @@
+   <message name="IDS_APP_ICON_TITLE" desc="Title of the setting and screen that choose the browser's icon in the launcher">
+     App icon
+   </message>
++  <message name="IDS_BROWSER_TRAFFIC_SETTINGS_TITLE" desc="Settings, Privacy and security: name of the screen that controls what the browser downloads by itself (certificate data, extensions, filter lists) and whether it goes direct or through the user's server.">
++    Browser traffic
++  </message>
++  <message name="IDS_BROWSER_TRAFFIC_SETTINGS_SUMMARY" desc="Settings, Privacy and security: summary under Browser traffic.">
++    What the browser downloads by itself, and which way it goes
++  </message>
+ </grit-part>
+--- a/chrome/android/tennessine_java.gni
++++ b/chrome/android/tennessine_java.gni
+@@ -6,6 +6,8 @@
+   "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/DefaultBrowser.java",
+   "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/WebAppLinksSettings.java",
+   "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/WebAppsSettings.java",
++  "//chrome/browser/browser_traffic/android/java/src/org/chromium/chrome/browser/browser_traffic/BrowserTrafficBridge.java",
++  "//chrome/browser/browser_traffic/android/java/src/org/chromium/chrome/browser/browser_traffic/BrowserTrafficSettings.java",
+   "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/ContainerIcons.java",
+   "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/Containers.java",
+   "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/ContainersBridge.java",
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -2978,6 +2978,8 @@
+     sources += [ "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/AppLinksBridge.java" ]
+     # tennessine: tab containers (chrome/browser/containers).
+     sources += [ "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/ContainersBridge.java" ]
++    # tennessine: browser traffic (chrome/browser/browser_traffic).
++    sources += [ "//chrome/browser/browser_traffic/android/java/src/org/chromium/chrome/browser/browser_traffic/BrowserTrafficBridge.java" ]
+   }
+ 
+   source_set("chrome_test_util") {

@@ -122,24 +122,25 @@ def check(workdir, stop):
             check=True)
     git('checkout', '-q', '-f', f'refs/tags/{version}', check=True)
     git('clean', '-qfd', check=True)
-    # Helium's search patches touch third_party/search_engines_data/resources (a DEPS subrepo).
+    # gclient dependencies that patches edit: Helium's search patches (search_engines_data) and
+    # block-requests (devtools-frontend).
     deps_text = (src / 'DEPS').read_text()
-    m = re.search(
-        r"'src/third_party/search_engines_data/resources':\s*"
-        r"Var\('chromium_git'\)\s*\+\s*'([^']+)'\s*\+\s*'@'\s*\+\s*'([0-9a-f]+)'",
-        deps_text,
-    )
-    if m:
-        se_dir = src / 'third_party/search_engines_data/resources'
-        se_dir.mkdir(parents=True, exist_ok=True)
-        se_git = lambda *args, **kw: subprocess.run(['git', '-C', str(se_dir), *args], **kw)
-        if not (se_dir / '.git').is_dir():
-            se_git('init', '-q', check=True)
-            se_git('remote', 'add', 'origin', f'https://chromium.googlesource.com{m[1]}', check=True)
-        if se_git('cat-file', '-e', f'{m[2]}^{{commit}}', capture_output=True).returncode:
-            se_git('fetch', '-q', '--depth=1', 'origin', m[2], check=True)
-        se_git('checkout', '-q', '-f', m[2], check=True)
-        se_git('clean', '-qfd', check=True)
+    for dep in ('third_party/search_engines_data/resources', 'third_party/devtools-frontend/src'):
+        m = re.search(rf"'src/{re.escape(dep)}':\s*Var\('chromium_git'\)\s*\+\s*'([^']+)'\s*\+\s*'@'"
+                      rf"\s*\+\s*(?:'([0-9a-f]+)'|Var\('(\w+)'\))", deps_text)
+        if not m:
+            continue
+        commit = m[2] or re.search(rf"'{m[3]}':\s*'([0-9a-f]+)'", deps_text)[1]
+        dep_dir = src / dep
+        dep_dir.mkdir(parents=True, exist_ok=True)
+        dep_git = lambda *args, **kw: subprocess.run(['git', '-C', str(dep_dir), *args], **kw)
+        if not (dep_dir / '.git').is_dir():
+            dep_git('init', '-q', check=True)
+            dep_git('remote', 'add', 'origin', f'https://chromium.googlesource.com{m[1]}', check=True)
+        if dep_git('cat-file', '-e', f'{commit}^{{commit}}', capture_output=True).returncode:
+            dep_git('fetch', '-q', '--depth=1', 'origin', commit, check=True)
+        dep_git('checkout', '-q', '-f', commit, check=True)
+        dep_git('clean', '-qfd', check=True)
     os.chdir(src)
     code = apply(stop)
     milestone = (ROOT / 'dubna/milestone.txt').read_text().strip()
@@ -247,9 +248,11 @@ def build_image(build_dir):
 
 
 # What preparing the tree reads besides src/ and dubna/src/: the Chromium version, the patches,
-# their translations, the gclient config and hooks, and the scripts that run them. Taking in too
+# their translations, the gclient config and hooks, domain substitution's lists, and the scripts
+# that run them. Taking in too
 # much costs only a needless prepare.
-PREP_INPUTS = ('helium/chromium_version.txt', 'helium/patches', 'helium/utils', 'patches',
+PREP_INPUTS = ('helium/chromium_version.txt', 'helium/patches', 'helium/utils',
+               'helium/domain_regex.list', 'helium/domain_substitution.list', 'patches',
                'dubna/patches', 'dubna/l10n', 'dubna/tools/translate.py', 'res', 'post-sync.sh',
                '.gclient', 'tennessine.py', 'tools')
 SOURCES = ('dubna/src', 'src')
