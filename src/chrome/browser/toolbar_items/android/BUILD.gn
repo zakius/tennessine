@@ -2,8 +2,8 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-# Settings → Toolbar layout. Joins chrome_java through Vanadium's
-# chrome_java_ext_deps.gni (tennessine/toolbar-items.patch, which also makes
+# Settings → Toolbar layout. Joins chrome_java through 
+# tennessine_java.gni (tennessine/toolbar-items.patch, which also makes
 # ToolbarPhone follow the stored order).
 
 import("//build/config/android/rules.gni")

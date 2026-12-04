@@ -26,9 +26,8 @@ class PrefRegistrySyncable;
 namespace ublock_installer {
 
 // Installs uBlock Origin, Helium's build (github.com/imputnet/uBlock), in a
-// profile. It is a separate GPL-3.0 program, so it isn't built in: Vanadium's
-// patches are GPL-2.0-only and exclude GPL-3.0 code. Once extensions are
-// ready, a missing or older copy is replaced by the pinned release: the zip is
+// profile. It stays a separate program, updated from Helium's releases rather
+// than with the browser, as Helium's component is. Once extensions are ready, a missing or older copy is replaced by the pinned release: the zip is
 // downloaded, checked against its SHA-256, unpacked and installed silently, as
 // the extension updater installs an update, so no developer mode is needed.
 // Its key gives it the ID Helium's built-in copy had, so earlier settings stay. A failed attempt

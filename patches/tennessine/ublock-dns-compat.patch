@@ -1,0 +1,29 @@
+# uBlock Origin's CNAME uncloaking with Helium's DNS API (helium/core/ublock-dns-uncloaking.patch):
+# Helium bundles uBO as a component, tennessine installs it (src/chrome/browser/ublock_installer),
+# so the API and webRequest's blocking promises go to its ID in any location.
+--- a/extensions/common/api/_permission_features.json
++++ b/extensions/common/api/_permission_features.json
+@@ -243,7 +243,6 @@
+     {
+       "channel": "stable",
+       "extension_types": ["extension"],
+-      "location": "component",
+       "component_extensions_auto_granted": false,
+       "allowlist": [
+         "70C2895ED505C532A80761F0928B821B103D0786"  // Helium uBlock Origin component
+--- a/extensions/renderer/api/web_request_natives.cc
++++ b/extensions/renderer/api/web_request_natives.cc
+@@ -30,10 +30,10 @@ namespace extensions {
+ 
+ namespace {
+ 
++// tennessine: uBlock Origin is Helium's build, which the browser installs on
++// first run (chrome/browser/ublock_installer), not a component.
+ bool IsBundledUBlock(const Extension* extension) {
+-  return extension &&
+-         extension->location() == mojom::ManifestLocation::kComponent &&
+-         Manifest::IsUBlockComponent(extension->id());
++  return extension && extension->id() == "blockjmkbacgjkknlgpkjjiijinjdanf";
+ }
+ 
+ // Parses a webRequest.RequestFilter into a WebRequestParsedFilter, or returns

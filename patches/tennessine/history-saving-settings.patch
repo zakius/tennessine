@@ -1,24 +1,30 @@
-# Privacy: oganesson's switches that stop saving browsing and download history, next to Close tabs
-# on exit (src/chrome/browser/history_saving). Its library joins chrome_java.
---- a/tennessine/chromium_src/chrome/android/chrome_java_ext_deps.gni
-+++ b/tennessine/chromium_src/chrome/android/chrome_java_ext_deps.gni
-@@ -7,6 +7,7 @@
- # Three lines of code for minimizing conflicts in rebasing changes
- chrome_java_ext_full_path_deps = [
-   "//chrome/browser/firefox_sync/android:java",
-+  "//chrome/browser/history_saving/android:java",
-   "//chrome/browser/crash_log/android:java",
-   "//chrome/browser/toolbar_items/android:java",
-   "//chrome/browser/password_manager/android:java",
---- a/tennessine/chromium_src/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettingsExt.java
-+++ b/tennessine/chromium_src/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettingsExt.java
-@@ -108,6 +108,9 @@
-             webRtcPolicyPref.setOrder(PRIVACY_PREFERENCES_ORDER);
-         }
+# Privacy: oganesson's switches that stop saving browsing and download history, after Clear
+# browsing data (src/chrome/browser/history_saving). Its library joins chrome_java.
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+@@ -143,6 +143,17 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
  
+         SettingsUtils.addPreferencesFromResource(this, R.xml.privacy_preferences);
+ 
++        // tennessine: the switches that stop saving history, after Clear browsing data.
++        int historySavingOrder = assumeNonNull(findPreference("clear_browsing_data")).getOrder() + 1;
++        for (int i = 0; i < getPreferenceScreen().getPreferenceCount(); i++) {
++            Preference preference = getPreferenceScreen().getPreference(i);
++            if (preference.getOrder() >= historySavingOrder) {
++                preference.setOrder(preference.getOrder() + 1);
++            }
++        }
 +        org.chromium.chrome.browser.history_saving.HistorySavingSwitches.addTo(
-+                prefFragment.getPreferenceScreen(), profile, PRIVACY_PREFERENCES_ORDER);
++                getPreferenceScreen(), getProfile(), historySavingOrder);
 +
-         final Preference crossOriginReferrerPolicyPref =
-                 prefFragment.findPreference(PREF_CROSS_ORIGIN_REFERRER_POLICY);
-         if (crossOriginReferrerPolicyPref != null) {
+         Preference privacyGuidePreference = findPreference(PREF_PRIVACY_GUIDE);
+         // Record the launch of PG from the S&P link-row entry point
+         privacyGuidePreference.setOnPreferenceClickListener(
+--- a/chrome/android/tennessine_java.gni
++++ b/chrome/android/tennessine_java.gni
+@@ -9,4 +9,5 @@ tennessine_java_deps = [
+   "//chrome/browser/toolbar_items/android:java",
+   "//chrome/browser/crash_log/android:java",
+   "//chrome/browser/address_bar_layout/android:java",
++  "//chrome/browser/history_saving/android:java",
+ ]

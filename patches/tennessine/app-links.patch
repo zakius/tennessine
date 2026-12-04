@@ -3,6 +3,102 @@
 # scope rules, and Settings → Web apps and a site's page in Site settings open each app's rules
 # (src/chrome/browser/app_links/android). The Java joins chrome_java; webapp-open-in-default-browser
 # uses its DefaultBrowser.
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -2973,6 +2973,9 @@ if (_is_default_toolchain) {
+       "//chrome/browser/webid:jni_headers",
+       "//components/tabs/public/android:jni_headers",
+     ]
++
++    # tennessine: links out of installed web apps (chrome/browser/app_links).
++    sources += [ "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/AppLinksBridge.java" ]
+   }
+ 
+   source_set("chrome_test_util") {
+--- a/chrome/android/java/res/xml/main_preferences.xml
++++ b/chrome/android/java/res/xml/main_preferences.xml
+@@ -115,6 +115,11 @@ found in the LICENSE file.
+         android:key="content_settings"
+         android:order="27"
+         android:title="@string/prefs_site_settings"/>
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
++        android:fragment="org.chromium.chrome.browser.app_links.WebAppsSettings"
++        android:key="web_apps"
++        android:order="27"
++        android:title="@string/web_apps_title"/>
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
+         android:fragment="org.chromium.chrome.browser.language.settings.LanguageSettings"
+         android:key="languages"
+--- a/chrome/android/java/src/org/chromium/chrome/browser/browserservices/ui/controller/webapps/AddToHomescreenVerifier.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/browserservices/ui/controller/webapps/AddToHomescreenVerifier.java
+@@ -31,6 +31,8 @@ public class AddToHomescreenVerifier extends WebappVerifier {
+ 
+     @Override
+     protected boolean isUrlInScope(String url) {
+-        return UrlUtilities.sameDomainOrHost(mWebappExtras.url, url, true);
++        // tennessine: with the user's scope rules.
++        return org.chromium.chrome.browser.app_links.AppLinksBridge.isUrlInScope(
++                mWebappExtras.id, url, UrlUtilities.sameDomainOrHost(mWebappExtras.url, url, true));
+     }
+ }
+--- a/chrome/android/java/src/org/chromium/chrome/browser/browserservices/ui/controller/webapps/WebApkVerifier.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/browserservices/ui/controller/webapps/WebApkVerifier.java
+@@ -27,6 +27,8 @@ public class WebApkVerifier extends WebappVerifier {
+ 
+     @Override
+     protected boolean isUrlInScope(String url) {
+-        return UrlUtilities.isUrlWithinScope(url, mWebappExtras.scopeUrl);
++        // tennessine: with the user's scope rules.
++        return org.chromium.chrome.browser.app_links.AppLinksBridge.isUrlInScope(
++                mWebappExtras.id, url, UrlUtilities.isUrlWithinScope(url, mWebappExtras.scopeUrl));
+     }
+ }
+--- a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
+@@ -107,6 +107,15 @@ public class ChromeSiteSettingsDelegate implements SiteSettingsDelegate {
+         return mProfile;
+     }
+ 
++    @Override
++    public void addWebAppEntries(
++            androidx.preference.PreferenceGroup group,
++            android.content.Context context,
++            String origin) {
++        org.chromium.chrome.browser.app_links.WebAppsSettings.addSiteEntries(
++                group, context, origin);
++    }
++
+     @Override
+     public ManagedPreferenceDelegate getManagedPreferenceDelegate() {
+         if (mManagedPreferenceDelegate == null) {
+--- a/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebappRegistry.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebappRegistry.java
+@@ -698,6 +698,12 @@ public class WebappRegistry {
+     }
+ 
+     /** Returns the list of web app IDs which are written to SharedPreferences. */
++    /** tennessine: the ids of every registered web app, for Settings → Web apps. */
++    public Set<String> getRegisteredWebappIds() {
++        return Collections.unmodifiableSet(
++                mPreferences.getStringSet(KEY_WEBAPP_SET, Collections.emptySet()));
++    }
++
+     public static Set<String> getRegisteredWebappIdsForTesting() {
+         // Wrap with unmodifiableSet to ensure it's never modified. See crbug.com/40448581.
+         return Collections.unmodifiableSet(
+--- a/chrome/android/tennessine_java.gni
++++ b/chrome/android/tennessine_java.gni
+@@ -2,6 +2,10 @@
+ # Each patch that adds Java code adds its files or targets here.
+ 
+ tennessine_java_sources = [
++  "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/AppLinksBridge.java",
++  "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/DefaultBrowser.java",
++  "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/WebAppLinksSettings.java",
++  "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/WebAppsSettings.java",
+ ]
+ 
+ tennessine_java_deps = [
 --- a/chrome/browser/android/tab_web_contents_delegate_android.cc
 +++ b/chrome/browser/android/tab_web_contents_delegate_android.cc
 @@ -29,6 +29,7 @@
@@ -13,7 +109,7 @@
  #include "chrome/browser/android/customtabs/client_data_header_web_contents_observer.h"
  #include "chrome/browser/android/framebust_intervention/framebust_blocked_delegate_android.h"
  #include "chrome/browser/android/tab_android.h"
-@@ -631,6 +632,13 @@
+@@ -637,6 +638,13 @@ WebContents* TabWebContentsDelegateAndroid::OpenURLFromTab(
          source, params, std::move(navigation_handle_callback));
    }
  
@@ -27,7 +123,7 @@
    popup_delegate->nav_params()->opened_by_another_window = true;
    TabModelList::HandlePopupNavigation(popup_delegate->nav_params());
    return nullptr;
-@@ -672,6 +680,14 @@
+@@ -679,6 +687,14 @@ WebContents* TabWebContentsDelegateAndroid::AddNewContents(
      }
    }
  
@@ -42,7 +138,7 @@
    // At this point the |new_contents| is beyond the popup blocker, but we use
    // the same logic for determining if the popup tracker needs to be attached.
    if (source && blocked_content::ConsiderForPopupBlocking(disposition)) {
-@@ -793,6 +809,10 @@
+@@ -802,6 +818,10 @@ content::PreloadingEligibility
  TabWebContentsDelegateAndroid::IsPrerender2Supported(
      content::WebContents& web_contents,
      content::PreloadingTriggerType trigger_type) {
@@ -53,105 +149,19 @@
    Profile* profile =
        Profile::FromBrowserContext(web_contents.GetBrowserContext());
    return prefetch::IsSomePreloadingEnabled(*profile->GetPrefs());
---- a/chrome/android/java/src/org/chromium/chrome/browser/browserservices/ui/controller/webapps/WebApkVerifier.java
-+++ b/chrome/android/java/src/org/chromium/chrome/browser/browserservices/ui/controller/webapps/WebApkVerifier.java
-@@ -27,6 +27,8 @@
- 
-     @Override
-     protected boolean isUrlInScope(String url) {
--        return UrlUtilities.isUrlWithinScope(url, mWebappExtras.scopeUrl);
-+        // tennessine: with the user's scope rules.
-+        return org.chromium.chrome.browser.app_links.AppLinksBridge.isUrlInScope(
-+                mWebappExtras.id, url, UrlUtilities.isUrlWithinScope(url, mWebappExtras.scopeUrl));
-     }
- }
---- a/chrome/android/java/src/org/chromium/chrome/browser/browserservices/ui/controller/webapps/AddToHomescreenVerifier.java
-+++ b/chrome/android/java/src/org/chromium/chrome/browser/browserservices/ui/controller/webapps/AddToHomescreenVerifier.java
-@@ -31,6 +31,8 @@
- 
-     @Override
-     protected boolean isUrlInScope(String url) {
--        return UrlUtilities.sameDomainOrHost(mWebappExtras.url, url, true);
-+        // tennessine: with the user's scope rules.
-+        return org.chromium.chrome.browser.app_links.AppLinksBridge.isUrlInScope(
-+                mWebappExtras.id, url, UrlUtilities.sameDomainOrHost(mWebappExtras.url, url, true));
-     }
- }
---- a/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebappRegistry.java
-+++ b/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebappRegistry.java
-@@ -576,6 +576,12 @@
-     }
- 
-     /** Returns the list of web app IDs which are written to SharedPreferences. */
-+    /** tennessine: the ids of every registered web app, for Settings → Web apps. */
-+    public Set<String> getRegisteredWebappIds() {
-+        return Collections.unmodifiableSet(
-+                mPreferences.getStringSet(KEY_WEBAPP_SET, Collections.emptySet()));
-+    }
-+
-     public static Set<String> getRegisteredWebappIdsForTesting() {
-         // Wrap with unmodifiableSet to ensure it's never modified. See crbug.com/40448581.
-         return Collections.unmodifiableSet(
---- a/tennessine/chromium_src/chrome/android/chrome_java_ext_sources.gni
-+++ b/tennessine/chromium_src/chrome/android/chrome_java_ext_sources.gni
-@@ -6,6 +6,10 @@
- # Three lines of code for minimizing conflicts in rebasing changes
- # Three lines of code for minimizing conflicts in rebasing changes
- chrome_java_ext_full_path_sources = [
-+  "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/AppLinksBridge.java",
-+  "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/DefaultBrowser.java",
-+  "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/WebAppLinksSettings.java",
-+  "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/WebAppsSettings.java",
-   "//chrome/android/java/src/org/chromium/chrome/browser/password_manager/settings/PasswordSettings.java",
- ]
- # Three lines of code for minimizing conflicts in rebasing changes
---- a/tennessine/chromium_src/chrome/browser/ui/android/strings/android_chrome_ext_strings.grdp
-+++ b/tennessine/chromium_src/chrome/browser/ui/android/strings/android_chrome_ext_strings.grdp
-@@ -9,6 +9,9 @@
-   <message name="IDS_TOOLBAR_ITEMS_TITLE" desc="Title of the setting and screen that order and hide the toolbar items">
-     Toolbar layout
+--- a/chrome/browser/ui/android/strings/tennessine_strings.grdp
++++ b/chrome/browser/ui/android/strings/tennessine_strings.grdp
+@@ -17,4 +17,7 @@
+   <message name="IDS_CRASH_LOG_TITLE" desc="Title of the setting and screen that show the stack trace of the browser's last crash">
+     Last crash
    </message>
 +  <message name="IDS_WEB_APPS_TITLE" desc="Title of the settings screen that lists the installed web apps, and its entry in Settings">
 +    Web apps
 +  </message>
-   <message name="IDS_FIREFOX_SYNC_TITLE" desc="Title of the Firefox Sync settings screen and its entry in Settings">
-     Firefox Sync
-   </message>
---- a/chrome/android/java/res/xml/main_preferences.xml
-+++ b/chrome/android/java/res/xml/main_preferences.xml
-@@ -134,6 +134,11 @@
-         android:order="27"
-         android:title="@string/prefs_site_settings"/>
-     <org.chromium.components.browser_ui.settings.ChromeBasePreference
-+        android:fragment="org.chromium.chrome.browser.app_links.WebAppsSettings"
-+        android:key="web_apps"
-+        android:order="27"
-+        android:title="@string/web_apps_title"/>
-+    <org.chromium.components.browser_ui.settings.ChromeBasePreference
-         android:fragment="org.chromium.chrome.browser.language.settings.LanguageSettings"
-         android:key="languages"
-         android:order="28"
---- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
-+++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
-@@ -34,6 +34,15 @@
-     BrowserContextHandle getBrowserContextHandle();
- 
-     /**
-+     * tennessine: adds the entries of the web apps installed from {@code origin} to a site's page,
-+     * {@code group}.
-+     */
-+    default void addWebAppEntries(
-+            androidx.preference.PreferenceGroup group,
-+            android.content.Context context,
-+            String origin) {}
-+
-+    /**
-      * @return the ManagedPreferenceDelegate instance that should be used when rendering
-      *     Preferences.
-      */
+ </grit-part>
 --- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
 +++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
-@@ -656,6 +656,13 @@
+@@ -651,6 +651,13 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
          setUpRelatedSitesPreferences();
  
          setUpAdsInformationalBanner();
@@ -165,33 +175,21 @@
  
          // Remove categories if no sub-items.
          if (!hasUsagePreferences()) {
---- a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
-+++ b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
-@@ -108,6 +108,15 @@
-     }
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
+@@ -33,6 +33,15 @@ public interface SiteSettingsDelegate {
+      */
+     BrowserContextHandle getBrowserContextHandle();
  
-     @Override
-+    public void addWebAppEntries(
++    /**
++     * tennessine: adds the entries of the web apps installed from {@code origin} to a site's page,
++     * {@code group}.
++     */
++    default void addWebAppEntries(
 +            androidx.preference.PreferenceGroup group,
 +            android.content.Context context,
-+            String origin) {
-+        org.chromium.chrome.browser.app_links.WebAppsSettings.addSiteEntries(
-+                group, context, origin);
-+    }
++            String origin) {}
 +
-+    @Override
-     public ManagedPreferenceDelegate getManagedPreferenceDelegate() {
-         if (mManagedPreferenceDelegate == null) {
-             mManagedPreferenceDelegate =
---- a/chrome/android/BUILD.gn
-+++ b/chrome/android/BUILD.gn
-@@ -3206,6 +3206,9 @@
-       "//chrome/browser/webid:jni_headers",
-       "//components/tabs/public/android:jni_headers",
-     ]
-+
-+    # tennessine: links out of installed web apps (chrome/browser/app_links).
-+    sources += [ "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/AppLinksBridge.java" ]
-   }
- 
-   source_set("chrome_test_util") {
+     /**
+      * @return the ManagedPreferenceDelegate instance that should be used when rendering
+      *     Preferences.

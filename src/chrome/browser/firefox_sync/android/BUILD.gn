@@ -7,7 +7,7 @@
 # (ReceiveTabsTask.java), which chrome_java's ChromeBackgroundTaskFactory runs,
 # and receiving them at once through Sunup (SunupPush.java), whose receiver and
 # service are in the manifest (tennessine/firefox-sync-receive-tabs.patch).
-# Joins chrome_java through Vanadium's chrome_java_ext_deps.gni
+# Joins chrome_java through tennessine_java.gni
 # (tennessine/firefox-sync-android.patch); the JNI side,
 # firefox_sync_bridge.cc and android_platform.cc, is in ../platform.
 

@@ -10,14 +10,14 @@
 #   outside containers. A link opened in another window takes its tab's container.
 # - web_contents_state.cc: a tab restores in its container after a restart.
 # - android_live_tab_context.cc, session_restore_android.cc: a closed tab reopens in it.
-# - chrome/android/BUILD.gn, chrome_java_ext_sources.gni: our Java and its JNI.
+# - chrome/android/BUILD.gn, tennessine_java.gni: our Java and its JNI.
 # - host_zoom_map_impl.cc: containers share the default partition's zoom levels, as in Firefox;
 #   Chromium keeps one HostZoomMap per partition. Not in dubna's patch: Helium's Brave containers
 #   change the same function in oganesson.
 # The Android strings are ours, with Polish; dubna's are in src/chrome/app/oganesson_strings.grdp.
 --- a/chrome/android/BUILD.gn
 +++ b/chrome/android/BUILD.gn
-@@ -2994,6 +2994,8 @@
+@@ -2976,6 +2976,8 @@ if (_is_default_toolchain) {
  
      # tennessine: links out of installed web apps (chrome/browser/app_links).
      sources += [ "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/AppLinksBridge.java" ]
@@ -28,7 +28,7 @@
    source_set("chrome_test_util") {
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
-@@ -68,7 +68,8 @@
+@@ -68,7 +68,8 @@ import org.chromium.chrome.browser.app.tabwindow.TabWindowManagerSingleton;
  import org.chromium.chrome.browser.compositor.CompositorViewHolder;
  import org.chromium.chrome.browser.compositor.CompositorViewHolderSupplier;
  import org.chromium.chrome.browser.content.ContentUtils;
@@ -38,7 +38,7 @@
  import org.chromium.chrome.browser.desktop_site.DesktopSiteUtils;
  import org.chromium.chrome.browser.flags.ChromeFeatureList;
  import org.chromium.chrome.browser.native_page.NativePageAssassin;
-@@ -1250,8 +1251,8 @@
+@@ -1250,8 +1251,8 @@ class TabImpl implements Tab, TabInternal {
          if (mPendingLoadParams != null) {
              if (mWebContents == null) {
                  WebContents webContents =
@@ -49,7 +49,7 @@
                  initWebContents(webContents);
              }
              loadUrl(mPendingLoadParams);
-@@ -1877,12 +1878,12 @@
+@@ -1877,12 +1878,12 @@ class TabImpl implements Tab, TabInternal {
                  return;
              }
              webContents =
@@ -65,7 +65,7 @@
          }
  
          assert webContents != null;
-@@ -2900,8 +2901,8 @@
+@@ -2900,8 +2901,8 @@ class TabImpl implements Tab, TabInternal {
                  // State restore failed, just create a new empty web contents as that is the best
                  // that can be done at this point.
                  webContents =
@@ -78,7 +78,7 @@
                  failedRestoreUrl = resolveFallbackUrlForFailedRestore(mWebContentsState);
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/ChromeTabCreator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/ChromeTabCreator.java
-@@ -24,6 +24,7 @@
+@@ -24,6 +24,7 @@ import org.chromium.chrome.browser.WarmupManager;
  import org.chromium.chrome.browser.app.tab_activity_glue.ReparentingDelegateFactory;
  import org.chromium.chrome.browser.app.tab_activity_glue.ReparentingTask;
  import org.chromium.chrome.browser.compositor.CompositorViewHolder;
@@ -86,7 +86,7 @@
  import org.chromium.chrome.browser.flags.ChromeFeatureList;
  import org.chromium.chrome.browser.incognito.IncognitoUtils;
  import org.chromium.chrome.browser.prefetch.settings.PreloadPagesSettingsBridge;
-@@ -407,7 +408,9 @@
+@@ -407,7 +408,9 @@ public class ChromeTabCreator implements TabCreator, NeedsTabModel, NeedsTabMode
                  // from disk correctly since we're passing targetsNetwork = false. Investigate and
                  // consider what should be done about this.
              } else if (WarmupManager.getInstance()
@@ -97,7 +97,7 @@
                  // Load URL using spare tab if available. This occurs only if a spare tab has been
                  // created beforehand. The creation of a spare tab is a costly operation that should
                  // not be performed without testing. Spare tab is only used for navigations in the
-@@ -443,6 +446,10 @@
+@@ -443,6 +446,10 @@ public class ChromeTabCreator implements TabCreator, NeedsTabModel, NeedsTabMode
                                  .setLaunchType(type)
                                  .setDelegateFactory(delegateFactory)
                                  .setInitiallyHidden(!openInForeground)
@@ -108,6 +108,41 @@
                                  .build();
                  if (copyHistory && parent != null) {
                      // History must be copied immediately after tab is created.
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelJniBridge.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelJniBridge.java
+@@ -20,6 +20,7 @@ import org.chromium.base.Token;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.WarmupManager;
++import org.chromium.chrome.browser.containers.Containers;
+ import org.chromium.chrome.browser.flags.ActivityType;
+ import org.chromium.chrome.browser.flags.CustomTabProfileType;
+ import org.chromium.chrome.browser.multiwindow.MultiInstanceManager.NewWindowAppSource;
+@@ -411,8 +412,10 @@ public abstract class TabModelJniBridge implements TabModelInternal {
+         loadUrlParams.setPostData(postData);
+         loadUrlParams.setIsRendererInitiated(isRendererInitiated);
+         loadUrlParams.setHasUserGesture(hasUserGesture);
++        // tennessine: a popup from a container tab takes it as parent, to stay in its container.
++        boolean keepParent = persistParentage || Containers.isInContainer(parent);
+         getTabCreator(incognito)
+-                .createNewTab(loadUrlParams, tabLaunchType, persistParentage ? parent : null);
++                .createNewTab(loadUrlParams, tabLaunchType, keepParent ? parent : null);
+     }
+ 
+     /**
+--- a/chrome/android/tennessine_java.gni
++++ b/chrome/android/tennessine_java.gni
+@@ -6,6 +6,10 @@ tennessine_java_sources = [
+   "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/DefaultBrowser.java",
+   "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/WebAppLinksSettings.java",
+   "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/WebAppsSettings.java",
++  "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/ContainerIcons.java",
++  "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/Containers.java",
++  "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/ContainersBridge.java",
++  "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/ContainersSettings.java",
+ ]
+ 
+ tennessine_java_deps = [
 --- a/chrome/browser/sessions/session_restore_android.cc
 +++ b/chrome/browser/sessions/session_restore_android.cc
 @@ -8,6 +8,7 @@
@@ -148,7 +183,7 @@
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/common/webui_url_constants.h"
  #include "components/sessions/content/content_serialized_navigation_builder.h"
-@@ -314,11 +315,15 @@
+@@ -314,11 +315,15 @@ std::unique_ptr<WebContents> WebContentsState::RestoreContentsFromByteBuffer(
      return nullptr;
    }
  
@@ -165,69 +200,33 @@
  
    params.initially_hidden = initially_hidden;
    if (no_renderer) {
---- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_pl.xtb
-+++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_pl.xtb
-@@ -2169,4 +2169,11 @@
- <translation id="99907655649633293"><ph name="TAB_TITLE" />, karta incognito</translation>
- <translation id="414776566175657792">Karta z urządzenia <ph name="DEVICE" />: <ph name="TITLE" /></translation>
- <translation id="2321024629479061895">Wysłano na urządzenie <ph name="DEVICE" /></translation>
-+<translation id="6017560037265964523">Kontenery</translation>
-+<translation id="8670218546624422041">Otwórz w kontenerze</translation>
-+<translation id="2796584247246518451">Nowy kontener tymczasowy</translation>
-+<translation id="5140474419843357176">Bez kontenera</translation>
-+<translation id="3622340734407862083">Nowa karta w kontenerze</translation>
-+<translation id="9173282463479903396">Otwórz ponownie w kontenerze</translation>
-+<translation id="7667128004050248225">W kontenerze <ph name="CONTAINER" /></translation>
- </translationbundle>
-\ No newline at end of file
---- a/chrome/browser/ui/android/tab_model/android_live_tab_context.cc
-+++ b/chrome/browser/ui/android/tab_model/android_live_tab_context.cc
-@@ -10,6 +10,7 @@
+--- a/chrome/browser/ui/android/browser_navigator_android.cc
++++ b/chrome/browser/ui/android/browser_navigator_android.cc
+@@ -8,6 +8,7 @@
  #include "base/notimplemented.h"
- #include "base/uuid.h"
+ #include "base/task/single_thread_task_runner.h"
  #include "chrome/browser/android/tab_android.h"
 +#include "chrome/browser/containers/containers_tabs.h"
- #include "chrome/browser/glic/glic_tab_restore_helper.h"
  #include "chrome/browser/profiles/profile.h"
- #include "chrome/browser/sessions/session_restore.h"
-@@ -204,6 +205,10 @@
-     sessions::tab_restore::Type original_session_type) {
-   Profile* profile = tab_model_->GetProfile();
+ #include "chrome/browser/tab_list/tab_list_interface.h"
+ #include "chrome/browser/ui/android/tab_model/tab_model.h"
+@@ -380,6 +381,11 @@ tabs::TabInterface* CreateNewTab(NavigateParams* params) {
+   } else {
+     content::WebContents::CreateParams create_params(
+         params->initiating_profile);
++    // tennessine: a tab opened from a container tab stays in its container.
++    if (params->source_contents) {
++      containers::InheritContainer(params->source_contents->GetSiteInstance(),
++                                   params->url, create_params.site_instance);
++    }
+     web_contents = content::WebContents::Create(create_params);
+   }
  
-+  // tennessine: a closed tab reopens in its container.
-+  scoped_refptr<content::SiteInstance> site_instance =
-+      containers::SiteInstanceToRestore(profile, tab.navigations,
-+                                        tab.normalized_navigation_index());
-   // Prepare navigation history.
-   std::vector<std::unique_ptr<content::NavigationEntry>> nav_entries =
-       sessions::ContentSerializedNavigationBuilder::ToNavigationEntries(
-@@ -211,7 +216,7 @@
- 
-   // Restore web contents with navigation history. This is used for background
-   // restore so start without a renderer.
--  auto params = content::WebContents::CreateParams(profile);
-+  auto params = content::WebContents::CreateParams(profile, site_instance);
-   params.desired_renderer_state =
-       content::WebContents::CreateParams::kNoRendererProcess;
-   params.initially_hidden = true;
---- a/tennessine/chromium_src/chrome/android/chrome_java_ext_sources.gni
-+++ b/tennessine/chromium_src/chrome/android/chrome_java_ext_sources.gni
-@@ -10,6 +10,10 @@
-   "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/DefaultBrowser.java",
-   "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/WebAppLinksSettings.java",
-   "//chrome/browser/app_links/android/java/src/org/chromium/chrome/browser/app_links/WebAppsSettings.java",
-+  "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/ContainerIcons.java",
-+  "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/Containers.java",
-+  "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/ContainersBridge.java",
-+  "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/ContainersSettings.java",
-   "//chrome/android/java/src/org/chromium/chrome/browser/password_manager/settings/PasswordSettings.java",
- ]
- # Three lines of code for minimizing conflicts in rebasing changes
---- a/tennessine/chromium_src/chrome/browser/ui/android/strings/android_chrome_ext_strings.grdp
-+++ b/tennessine/chromium_src/chrome/browser/ui/android/strings/android_chrome_ext_strings.grdp
-@@ -65,4 +65,25 @@
-   <message name="IDS_FIREFOX_SYNC_TAB_SENT" desc="Toast after choosing the device on the Firefox account to send a tab to">
-     Sent to <ph name="DEVICE">%1$s<ex>Firefox on Laptop</ex></ph>
+--- a/chrome/browser/ui/android/strings/tennessine_strings.grdp
++++ b/chrome/browser/ui/android/strings/tennessine_strings.grdp
+@@ -20,4 +20,25 @@
+   <message name="IDS_WEB_APPS_TITLE" desc="Title of the settings screen that lists the installed web apps, and its entry in Settings">
+     Web apps
    </message>
 +  <message name="IDS_CONTAINERS_TITLE" desc="Title of the settings screen of tab containers and its entry in Settings. A container keeps its own cookies and site data, separate from other tabs.">
 +    Containers
@@ -251,50 +250,51 @@
 +    In container <ph name="CONTAINER">%1$s<ex>Work</ex></ph>
 +  </message>
  </grit-part>
---- a/chrome/browser/ui/android/browser_navigator_android.cc
-+++ b/chrome/browser/ui/android/browser_navigator_android.cc
-@@ -8,6 +8,7 @@
+--- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_pl.xtb
++++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_pl.xtb
+@@ -2169,4 +2169,11 @@ Aby zmienić to ustawienie, <ph name="BEGIN_LINK" />wyczyść dane Chrome na swo
+ <translation id="99907655649633293"><ph name="TAB_TITLE" />, karta incognito</translation>
+ <translation id="414776566175657792">Karta z urządzenia <ph name="DEVICE" />: <ph name="TITLE" /></translation>
+ <translation id="2321024629479061895">Wysłano na urządzenie <ph name="DEVICE" /></translation>
++<translation id="6017560037265964523">Kontenery</translation>
++<translation id="8670218546624422041">Otwórz w kontenerze</translation>
++<translation id="2796584247246518451">Nowy kontener tymczasowy</translation>
++<translation id="5140474419843357176">Bez kontenera</translation>
++<translation id="3622340734407862083">Nowa karta w kontenerze</translation>
++<translation id="9173282463479903396">Otwórz ponownie w kontenerze</translation>
++<translation id="7667128004050248225">W kontenerze <ph name="CONTAINER" /></translation>
+ </translationbundle>
+\ No newline at end of file
+--- a/chrome/browser/ui/android/tab_model/android_live_tab_context.cc
++++ b/chrome/browser/ui/android/tab_model/android_live_tab_context.cc
+@@ -10,6 +10,7 @@
  #include "base/notimplemented.h"
- #include "base/task/single_thread_task_runner.h"
+ #include "base/uuid.h"
  #include "chrome/browser/android/tab_android.h"
 +#include "chrome/browser/containers/containers_tabs.h"
+ #include "chrome/browser/glic/glic_tab_restore_helper.h"
  #include "chrome/browser/profiles/profile.h"
- #include "chrome/browser/tab_list/tab_list_interface.h"
- #include "chrome/browser/ui/android/tab_model/tab_model.h"
-@@ -380,6 +381,11 @@
-   } else {
-     content::WebContents::CreateParams create_params(
-         params->initiating_profile);
-+    // tennessine: a tab opened from a container tab stays in its container.
-+    if (params->source_contents) {
-+      containers::InheritContainer(params->source_contents->GetSiteInstance(),
-+                                   params->url, create_params.site_instance);
-+    }
-     web_contents = content::WebContents::Create(create_params);
-   }
+ #include "chrome/browser/sessions/session_restore.h"
+@@ -204,6 +205,10 @@ sessions::LiveTab* AndroidLiveTabContext::AddRestoredTab(
+     sessions::tab_restore::Type original_session_type) {
+   Profile* profile = tab_model_->GetProfile();
  
---- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelJniBridge.java
-+++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelJniBridge.java
-@@ -20,6 +20,7 @@
- import org.chromium.build.annotations.NullMarked;
- import org.chromium.build.annotations.Nullable;
- import org.chromium.chrome.browser.WarmupManager;
-+import org.chromium.chrome.browser.containers.Containers;
- import org.chromium.chrome.browser.flags.ActivityType;
- import org.chromium.chrome.browser.flags.CustomTabProfileType;
- import org.chromium.chrome.browser.multiwindow.MultiInstanceManager.NewWindowAppSource;
-@@ -411,8 +412,10 @@
-         loadUrlParams.setPostData(postData);
-         loadUrlParams.setIsRendererInitiated(isRendererInitiated);
-         loadUrlParams.setHasUserGesture(hasUserGesture);
-+        // tennessine: a popup from a container tab takes it as parent, to stay in its container.
-+        boolean keepParent = persistParentage || Containers.isInContainer(parent);
-         getTabCreator(incognito)
--                .createNewTab(loadUrlParams, tabLaunchType, persistParentage ? parent : null);
-+                .createNewTab(loadUrlParams, tabLaunchType, keepParent ? parent : null);
-     }
++  // tennessine: a closed tab reopens in its container.
++  scoped_refptr<content::SiteInstance> site_instance =
++      containers::SiteInstanceToRestore(profile, tab.navigations,
++                                        tab.normalized_navigation_index());
+   // Prepare navigation history.
+   std::vector<std::unique_ptr<content::NavigationEntry>> nav_entries =
+       sessions::ContentSerializedNavigationBuilder::ToNavigationEntries(
+@@ -211,7 +216,7 @@ sessions::LiveTab* AndroidLiveTabContext::AddRestoredTab(
  
-     /**
+   // Restore web contents with navigation history. This is used for background
+   // restore so start without a renderer.
+-  auto params = content::WebContents::CreateParams(profile);
++  auto params = content::WebContents::CreateParams(profile, site_instance);
+   params.desired_renderer_state =
+       content::WebContents::CreateParams::kNoRendererProcess;
+   params.initially_hidden = true;
 --- a/content/browser/host_zoom_map_impl.cc
 +++ b/content/browser/host_zoom_map_impl.cc
 @@ -16,9 +16,11 @@

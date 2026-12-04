@@ -4,7 +4,7 @@
 
 # Settings → App icon: the launcher icon, chosen among activity-aliases that
 # tennessine/app-icon.patch adds to AndroidManifest.xml. Joins chrome_java
-# through Vanadium's chrome_java_ext_deps.gni. The drawables come from
+# through tennessine_java.gni. The drawables come from
 # tools/app_icon.py.
 
 import("//build/config/android/rules.gni")

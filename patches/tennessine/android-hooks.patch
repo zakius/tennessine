@@ -1,0 +1,53 @@
+# Where our Android patches add Java files and targets (chrome/android/tennessine_java.gni, in
+# chrome_java) and strings (tennessine_strings.grdp, in android_chrome_strings.grd).
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -27,6 +27,7 @@ if (_is_default_toolchain) {
+   import("//chrome/android/features/dev_ui/dev_ui_module.gni")
+   import("//chrome/android/features/tab_ui/tab_management_java_sources.gni")
+   import("//chrome/android/feed/feed_java_sources.gni")
++  import("//chrome/android/tennessine_java.gni")
+   import("//chrome/android/modules/chrome_bundle_tmpl.gni")
+   import("//chrome/browser/commerce/price_tracking/android/java_sources.gni")
+   import("//chrome/browser/commerce/subscriptions/android/java_sources.gni")
+@@ -907,6 +908,10 @@ if (_is_default_toolchain) {
+     # From java_sources.gni.
+     sources = chrome_java_sources
+ 
++    # tennessine's own files and targets.
++    sources += tennessine_java_sources
++    deps += tennessine_java_deps
++
+     # Include sources from feed_java_sources.gni.
+     sources += feed_java_sources
+     srcjar_deps += feed_srcjar_deps
+--- /dev/null
++++ b/chrome/android/tennessine_java.gni
+@@ -0,0 +1,8 @@
++# tennessine's additions to chrome_java (chrome/android/BUILD.gn), one per line.
++# Each patch that adds Java code adds its files or targets here.
++
++tennessine_java_sources = [
++]
++
++tennessine_java_deps = [
++]
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -203,6 +203,8 @@ CHAR_LIMIT guidelines:
+   <release seq="1">
+     <messages fallback_to_english="true">
+       <!-- NOTE: Generic strings used across multiple features belong in //components/browser_ui/strings/android. -->
++      <!-- tennessine's own strings. -->
++      <part file="tennessine_strings.grdp" />
+ 
+       <!-- Main Preferences -->
+       <message name="IDS_PREFS_SECTION_BASICS" desc='Title of "Basics" section of preferences. [CHAR_LIMIT=32]'>
+--- /dev/null
++++ b/chrome/browser/ui/android/strings/tennessine_strings.grdp
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- tennessine's strings in Android's UI, a part of android_chrome_strings.grd. Each patch adds
++     its own. -->
++<grit-part>
++</grit-part>
