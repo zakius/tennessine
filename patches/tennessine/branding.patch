@@ -1,5 +1,5 @@
 # The launcher and widget names say tennessine (the icon is post-sync.sh's, from tools/app_icon.py).
-# Chromium's other strings keep its name.
+# The strings say tennessine through tools/name_substitution.py, which post-sync.sh runs.
 --- a/chrome/android/java/res_chromium_base/values/channel_constants.xml
 +++ b/chrome/android/java/res_chromium_base/values/channel_constants.xml
 @@ -7,8 +7,8 @@ found in the LICENSE file.

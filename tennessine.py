@@ -249,9 +249,9 @@ def build_image(build_dir):
 # What preparing the tree reads besides src/ and dubna/src/: the Chromium version, the patches,
 # their translations, the gclient config and hooks, and the scripts that run them. Taking in too
 # much costs only a needless prepare.
-PREP_INPUTS = ('helium/chromium_version.txt', 'helium/patches', 'patches', 'dubna/patches',
-               'dubna/l10n', 'dubna/tools/translate.py', 'res', 'post-sync.sh', '.gclient',
-               'tennessine.py', 'tools')
+PREP_INPUTS = ('helium/chromium_version.txt', 'helium/patches', 'helium/utils', 'patches',
+               'dubna/patches', 'dubna/l10n', 'dubna/tools/translate.py', 'res', 'post-sync.sh',
+               '.gclient', 'tennessine.py', 'tools')
 SOURCES = ('dubna/src', 'src')
 
 

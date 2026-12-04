@@ -15,3 +15,7 @@ done
 # version.cc and the users of v8-version-string.h read the numbers, and they include it themselves
 # (v8 is a gclient dependency).
 sed -i '/^#include "v8-version.h"/d' v8/include/v8.h
+
+# The strings say tennessine where Chromium's say Chrome or Chromium, translations too
+# (tools/name_substitution.py, Helium's name substitution with our name).
+python3 "$SCRIPT_DIR/tools/name_substitution.py" "$PWD" > /dev/null
