@@ -40,6 +40,10 @@ patches/tennessine/android-hooks.patch
 patches/tennessine/firefox-sync-android.patch
 patches/tennessine/firefox-sync-send-tabs.patch
 patches/tennessine/firefox-sync-receive-tabs.patch
+# Saved passwords in the browser's own database, not Google Play Services, with a local list in
+# Settings. Firefox Sync's passwords go there.
+patches/tennessine/local-passwords.patch
+patches/tennessine/local-passwords-ui.patch
 patches/tennessine/recent-tabs-empty-state.patch
 
 # No saved history from dubna.
