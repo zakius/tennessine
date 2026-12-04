@@ -102,6 +102,6 @@ A merge to main only merges. To release, push a tag whose name starts with `rele
 
 ## License
 
-tennessine is GPL-3.0 (`LICENSE`). Its own code is GPL-2.0-or-later, dubna is GPL-2.0-or-later, Helium's patches and the Bromite one it carries are GPL-3.0, and Chromium and ungoogled-chromium are BSD-licensed. No GPL-2.0-only code is built in: none of Vanadium's or Titanium's. The list-mode tab switcher and the full URL are Cromite's ideas in our own code.
+tennessine is GPL-3.0 (`LICENSE`). Its own code is GPL-2.0-or-later, dubna is GPL-2.0 or GPL-3.0 at your option and is used under GPL-3.0, Helium's patches and the Bromite one it carries are GPL-3.0, and Chromium and ungoogled-chromium are BSD-licensed. No GPL-2.0-only code is built in: none of Vanadium's or Titanium's. The list-mode tab switcher and the full URL are Cromite's ideas in our own code.
 
 uBlock Origin (GPL-3.0) is a separate program: the browser downloads Helium's build from [imputnet/uBlock](https://github.com/imputnet/uBlock) on first run, checks it against a pinned SHA-256, and installs it as an extension (`src/chrome/browser/ublock_installer/`). `./tennessine.py upstream` reports a newer release; the pin is in that folder. Its CNAME uncloaking uses Helium's DNS API (`helium/patches/helium/core/ublock-dns-uncloaking.patch`), fitted to an installed uBO by `patches/tennessine/ublock-dns-compat.patch`.

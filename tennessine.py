@@ -42,10 +42,11 @@ test [APK]           the emulator tests, tools/*_test.py, one after another on t
                      when any test fails.
 version-code         prints the versionCode a build of the checkout's commit has.
 
-LICENSING: GPL-3.0 (LICENSE). Built on Chromium (BSD) with Helium core patches (GPL-3.0),
-ungoogled-chromium core patches (BSD), Cromite patches (GPL-3.0 / GPL-2.0-or-later), Brave
-password manager code (MPL-2.0), and dubna (GPL-3.0 option). uBlock Origin (GPL-3.0,
-Helium's build) is downloaded and installed on first run (src/chrome/browser/ublock_installer).
+LICENSING: GPL-3.0 (LICENSE). Chromium (BSD) with Helium's core patches (GPL-3.0; the
+ungoogled-chromium and inox ones BSD, the Bromite one GPL-3.0), our own code (GPL-2.0-or-later)
+and dubna (GPL-2.0 or GPL-3.0, used under GPL-3.0). No Vanadium or Titanium code is left.
+uBlock Origin (GPL-3.0, Helium's build) is a separate program that the browser downloads and
+installs on first run (src/chrome/browser/ublock_installer).
 """
 import hashlib, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
