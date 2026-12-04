@@ -3,17 +3,23 @@
 and security > Browser traffic), on the emulator or a rooted device, with the
 browser installed there. It needs the internet.
 
-Two runs, each on a fresh profile, each with a net log (--log-net-log) and
+Three runs, each on a fresh profile, each with a net log (--log-net-log) and
 about two and a half minutes long: the new tab page, then example.com. The
-second run starts with Browser traffic set to Shut in.
+second run starts with Browser traffic set to Shut in. The third, on the
+defaults again, opens a page that plays protected media instead.
 
   Defaults (Direct): the hosts must be the page, the search engine, and what
   the rows download directly: uBlock Origin from GitHub (tried again 30 s
   later if it fails) and its filter lists, component updates (certificates),
-  Chrome Web Store update checks, and MediaDrm provisioning.
+  and Chrome Web Store update checks. No Widevine: MediaDrm provisions only
+  once a page asks for DRM.
   Shut in: only the page and the search engine.
+  DRM page: what the defaults allow, and MediaDrm provisioning, which the
+  page's request for Widevine starts. A local page, reached through
+  `adb reverse`, makes a Widevine session and a license request; it must get
+  that far, in the same page, with no reload.
 
-Both runs must get an answer from the page, and the defaults run from GitHub
+Every run must get an answer from the page, and the defaults runs from GitHub
 for uBlock Origin and from the component update server for the certificates:
 without them the run proves nothing, or the certificates row never checks. An
 answer is any HTTP response; the test doesn't read it.
@@ -40,17 +46,20 @@ Usage: tools/traffic_test.py [APK]
 """
 import argparse
 from collections import Counter
+import http.server
 import ipaddress
 import json
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
+import urllib.parse
 from urllib.parse import urlsplit
 
-from screenshots import DATA, PACKAGE, UBLOCK, adb, shell
+from screenshots import ADB, DATA, PACKAGE, UBLOCK, adb, shell
 from xpi_install_test import wait_for
 
 # The browser reads it on a userdebug build (AndroidInfo.isDebugAndroid());
@@ -61,7 +70,7 @@ BACKUP = '/data/local/tmp/traffic-test-profile.tar'
 KEEP = Path(__file__).resolve().parent.parent / 'work/traffic-test'
 PAGE = 'example.com'
 # Long enough for the component updater's first check, MediaDrm's
-# pre-provisioning (1 min after startup) and uBO's retry.
+# pre-provisioning (1 min after startup, if a page ever asked) and uBO's retry.
 RUN_SECONDS = 150
 # The connmark bit of the browser's connections. Android saves its socket
 # marks in the low 20 bits only. The kernel keeps a closed TCP connection at
@@ -85,9 +94,36 @@ DIRECT = {
     'dl.google.com': 'component downloads',
     'clients2.google.com': 'Chrome Web Store update checks',
     'clients2.googleusercontent.com': 'Chrome Web Store downloads',
-    ('www.googleapis.com', '/certificateprovisioning/'): 'MediaDrm provisioning',
 }
 DIRECT_SUFFIXES = {'.gvt1.com': 'component downloads'}
+# Widevine's own hosts: MediaDrm provisioning, and Widevine's servers. Only
+# after a page asked for DRM.
+WIDEVINE = ('www.googleapis.com', '/certificateprovisioning/')
+WIDEVINE_SUFFIX = '.widevine.com'
+# The DRM run's page: it asks for Widevine as players do, then makes a session
+# and a license request, which needs a provisioned MediaDrm, and tells the
+# local server how far it got. A Widevine PSSH box with one key ID.
+DRM_PORT = 8124
+DRM_PAGE = b"""<!doctype html><title>DRM</title><script>
+const report = state => fetch('/result?' + encodeURIComponent(state));
+const pssh = Uint8Array.from(atob(
+  'AAAANHBzc2gAAAAA7e+LqXnWSs6jyCfc1R0h7QAAABQIARIQEjRWeJCrze8SNFZ4kKvN7w=='),
+  c => c.charCodeAt(0));
+(async () => {
+  try {
+    const access = await navigator.requestMediaKeySystemAccess('com.widevine.alpha', [{
+      initDataTypes: ['cenc'],
+      videoCapabilities: [{contentType: 'video/mp4; codecs="avc1.42E01E"'}],
+    }]);
+    report('access');
+    const session = (await access.createMediaKeys()).createSession();
+    session.addEventListener('message', () => report('license request'));
+    await session.generateRequest('cenc', pssh);
+  } catch (error) {
+    report(`${error.name}: ${error.message}`);
+  }
+})();
+</script>"""
 # Browser traffic's Shut in preset in Local State (components/browser_traffic):
 # every row downloads on request (1), and the server is checked on request (1).
 SHUT_IN = {'browser_traffic': {
@@ -155,21 +191,24 @@ def web_host(value):
     return host
 
 
-def why_allowed(host, paths, defaults):
-    if host == PAGE:
+def is_widevine(host, paths):
+    return host.endswith(WIDEVINE_SUFFIX) or host == WIDEVINE[0] and all(
+        not p or p.startswith(WIDEVINE[1]) for p in paths)
+
+
+def why_allowed(host, paths, defaults, drm):
+    if host in (PAGE, 'localhost'):
         return 'the page'
     if host in SEARCH_ENGINE:
         return 'the search engine'
+    if is_widevine(host, paths):
+        return 'MediaDrm provisioning, for the page' if drm else None
     if not defaults:
         return None
     if host in DIRECT:
         return DIRECT[host]
     for suffix, what in DIRECT_SUFFIXES.items():
         if host.endswith(suffix):
-            return what
-    for key, what in DIRECT.items():
-        if isinstance(key, tuple) and key[0] == host and all(
-                not p or p.startswith(key[1]) for p in paths):
             return what
     return None
 
@@ -280,11 +319,37 @@ def label(paths):
     shell(f'chcon -R {context} {paths}')
 
 
-def run(name, local_state, earlier):
+def serve_drm_page():
+    """The DRM run's page on DRM_PORT; the server's `results` lists what the
+    page reported, in order."""
+    results = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            path, _, query = self.path.partition('?')
+            if path == '/result':
+                results.append(urllib.parse.unquote(query))
+            self.send_response(200 if path in ('/drm.html', '/result') else 404)
+            self.send_header('Content-Type', 'text/html')
+            self.end_headers()
+            if path == '/drm.html':
+                self.wfile.write(DRM_PAGE)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', DRM_PORT), Handler)
+    server.results = results
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def run(name, local_state, earlier, url):
     """A fresh profile, with LOCAL_STATE written before its first start, and
-    the browser open for RUN_SECONDS; returns the net log's text and the
-    browser's connections. EARLIER has the connections already seen, which
-    the kernel still lists for a while; this run's are added to it."""
+    the browser open for RUN_SECONDS, opening URL after 15 s; returns the net
+    log's text and the browser's connections. EARLIER has the connections
+    already seen, which the kernel still lists for a while; this run's are
+    added to it."""
     wipe()
     uid = shell(f'stat -c %u {DATA}').strip()
     shell(f'mkdir -p -m 771 {DATA}/app_chrome {DATA}/cache')
@@ -313,7 +378,7 @@ def run(name, local_state, earlier):
         for connection in tagged_connections() - earlier:
             connections.setdefault(connection, round(time.time() - start))
         if not page_opened and time.time() >= start + 15:
-            shell(f'am start -a android.intent.action.VIEW -d https://{PAGE}/ {PACKAGE}')
+            shell(f'am start -a android.intent.action.VIEW -d {url} {PACKAGE}')
             page_opened = True
     flushed = time.time() + FLUSH_SECONDS
     while time.time() < flushed:
@@ -329,16 +394,18 @@ def run(name, local_state, earlier):
     return path.read_text(errors='replace'), connections
 
 
-def check(name, net_log, connections, defaults):
+def check(name, net_log, connections, defaults, drm):
     """Prints the run's hosts and connections; returns its failures."""
     seen, ublock, answered = hosts_of(net_log)
     failures = []
     for host in sorted(seen):
         if host.endswith('.qjz9zk'):
             continue
-        what = why_allowed(host, seen[host], defaults)
+        what = why_allowed(host, seen[host], defaults, drm)
         paths = ', '.join(sorted(p for p in seen[host] if p)[:3])
-        print(f'  {"ok  " if what else "FAIL"} {host} ({what or "not allowed"}) {paths}')
+        why_not = ('Widevine, with no page asking for DRM' if is_widevine(host, seen[host])
+                   else 'not allowed')
+        print(f'  {"ok  " if what else "FAIL"} {host} ({what or why_not}) {paths}')
         if not what:
             failures.append(f'{name}: {host} {paths}')
     for host in sorted(ublock):
@@ -351,7 +418,8 @@ def check(name, net_log, connections, defaults):
     # Without these the run proves nothing (the device was offline, the log
     # was cut short, or the browser never got going), or the certificates row
     # never checks.
-    expected = [PAGE] + (['github.com', 'update.googleapis.com'] if defaults else [])
+    expected = (['localhost', WIDEVINE[0]] if drm else [PAGE]) + (
+        ['github.com', 'update.googleapis.com'] if defaults else [])
     for host in expected:
         if host not in answered:
             print(f'  FAIL {host} never answered a request')
@@ -393,17 +461,30 @@ def main():
     failures = []
     uid = shell(f'stat -c %u {DATA}').strip()
     earlier = set()
+    server = None
+    runs = (('defaults', None, f'https://{PAGE}/'),
+            ('shut in', SHUT_IN, f'https://{PAGE}/'),
+            ('drm page', None, f'http://localhost:{DRM_PORT}/drm.html'))
     try:
+        server = serve_drm_page()
+        adb('reverse', f'tcp:{DRM_PORT}', f'tcp:{DRM_PORT}')
         mark_connections(uid, True)
-        for name, local_state in (('defaults', None), ('shut in', SHUT_IN)):
-            net_log, connections = run(name, local_state, earlier)
-            failures += check(name, net_log, connections, local_state is None)
+        for name, local_state, url in runs:
+            drm = name == 'drm page'
+            net_log, connections = run(name, local_state, earlier, url)
+            failures += check(name, net_log, connections, local_state is None, drm)
+        print(f'drm page: the page reported {server.results}')
+        if 'license request' not in server.results:
+            failures.append('drm page: no license request: MediaDrm not provisioned')
     finally:
         mark_connections(uid, False)
         wipe()
         # As root, tar restores the files' owners too.
         shell(f'rm -f {COMMAND_LINE}; tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')
         label(DATA)
+        if server:
+            server.shutdown()
+        subprocess.run([ADB, 'reverse', '--remove', f'tcp:{DRM_PORT}'], capture_output=True)
     print(f'{len(failures)} failed' if failures else 'all passed')
     sys.exit(1 if failures else 0)
 
