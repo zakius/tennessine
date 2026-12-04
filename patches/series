@@ -96,6 +96,8 @@ dubna/patches/firefox-add-ons.patch
 patches/tennessine/app-icon.patch
 # Settings > Tabs: "Open in new window" splits the screen or opens full screen.
 patches/tennessine/new-window-side-by-side.patch
+# The phone omnibox: suggestions, their order and providers as on a phone.
+patches/tennessine/omnibox-phone.patch
 # Desktop Android's omnibox icons, without VR.
 patches/tennessine/omnibox-match-icons.patch
 # Android without Google sign-in, feed and fonts, and the name tennessine.
