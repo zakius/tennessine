@@ -18,11 +18,18 @@ for uBlock Origin and from the component update server for the certificates:
 without them the run proves nothing, or the certificates row never checks. An
 answer is any HTTP response; the test doesn't read it.
 Hosts under qjz9zk, which domain substitution leaves and the browser blocks,
-are listed apart. The net logs stay in work/traffic-test/.
+are listed apart. The net logs and the connections stay in work/traffic-test/.
 
-The net log sees only Chromium's network stack: Java's own fetchers (the
-variations seed, Omaha, the connectivity check) rely on domain substitution
-alone, and the first-run flow, which starts the seed fetch, is skipped.
+The net log sees only Chromium's network stack. So that Java's own fetchers
+(the variations seed, Omaha, the connectivity check) are seen too, every
+connection the browser's uid opens is tagged with a connmark bit and read from
+the kernel's connection tracking table during the run: each must be a socket
+the net log shows (by its local address and port), a connect attempt it logs
+that failed (IPv6 racing IPv4, which logs no local address), or a DNS query,
+which the system sends for the browser. What the browser connects to in the
+last 15 seconds of a run, while its net log reaches the file, isn't checked.
+tennessine has no first-run flow, so each run starts the browser as its first
+start does, with no flags but the net log's.
 
 The test saves the profile first and puts it back at the end, and removes
 the command line. With APK, it first installs
@@ -32,6 +39,8 @@ that build over the installed one (an x86_64 build for the emulator:
 Usage: tools/traffic_test.py [APK]
 """
 import argparse
+from collections import Counter
+import ipaddress
 import json
 import re
 import subprocess
@@ -54,6 +63,17 @@ PAGE = 'example.com'
 # Long enough for the component updater's first check, MediaDrm's
 # pre-provisioning (1 min after startup) and uBO's retry.
 RUN_SECONDS = 150
+# The connmark bit of the browser's connections. Android saves its socket
+# marks in the low 20 bits only. The kernel keeps a closed TCP connection at
+# least 10 s and an unanswered UDP one 30 s, so a read every POLL_SECONDS
+# sees them all but one refused at once by a reset, which carried no data.
+CONNMARK = 0x10000000
+POLL_SECONDS = 3
+DNS_PORTS = {53, 853}
+# The browser writes its net log to the file some seconds after the events:
+# it stays open this long after the last checked read of its connections, so
+# the log has them all. What it connects to meanwhile isn't checked.
+FLUSH_SECONDS = 15
 
 SEARCH_ENGINE = {'duckduckgo.com'}
 # What the rows of the Direct preset download, by host, or by host and path.
@@ -154,6 +174,97 @@ def why_allowed(host, paths, defaults):
     return None
 
 
+def mark_connections(uid, on):
+    """Starts or stops tagging the connections of UID with CONNMARK."""
+    for iptables in ('iptables', 'ip6tables'):
+        rule = (f'-t mangle {{}} OUTPUT -m owner --uid-owner {uid}'
+                f' -j CONNMARK --set-xmark {CONNMARK:#x}/{CONNMARK:#x}')
+        # A run stopped by a kill leaves its rule: one is enough, and none stays.
+        if on:
+            shell(f'{iptables} {rule.format("-C")} 2>/dev/null'
+                  f' || {iptables} {rule.format("-I")}')
+        else:
+            shell(f'while {iptables} {rule.format("-D")} 2>/dev/null; do :; done')
+
+
+def tagged_connections():
+    """The tagged connections in the kernel's connection tracking table, as
+    {(protocol, source, source port, destination, destination port)}, by
+    their original direction, which comes first on each line."""
+    found = set()
+    for line in shell('cat /proc/net/nf_conntrack').splitlines():
+        mark = re.search(r' mark=(\d+)', line)
+        ports = re.search(r' sport=(\d+) dport=(\d+)', line)
+        if not mark or not int(mark[1]) & CONNMARK or not ports:
+            continue
+        source = re.search(r' src=(\S+)', line)[1]
+        destination = re.search(r' dst=(\S+)', line)[1]
+        found.add((line.split()[2], ipaddress.ip_address(source).compressed,
+                   int(ports[1]), ipaddress.ip_address(destination).compressed,
+                   int(ports[2])))
+    return found
+
+
+def address_and_port(value):
+    """(address, port) from "1.2.3.4:5" or "[::1]:5"; None for anything else."""
+    match = re.fullmatch(r'\[?([0-9a-fA-F:.]+?)\]?:(\d+)', value)
+    try:
+        return ipaddress.ip_address(match[1]).compressed, int(match[2])
+    except (TypeError, ValueError):
+        return None
+
+
+def addresses_of(net_log):
+    """Every address and port the net log names, as {(address, port)}: its
+    sockets' local ones among them."""
+    found = {address_and_port(value)
+             for value in re.findall(r'"(\[?[0-9a-fA-F:.]+\]?:\d+)"', net_log)}
+    return found - {None}
+
+
+def failed_attempts_of(net_log):
+    """The TCP connect attempts the net log shows that failed, which log no
+    local address, as a Counter of their destinations, (address, port). A
+    failed attempt ends with an error; an unfinished one doesn't end."""
+    types = json.loads(re.search(r'"logEventTypes":\s*(\{[^}]*\})', net_log)[1])
+    unfinished = {}
+    failed = Counter()
+    for line in net_log.splitlines():
+        try:
+            event = json.loads(line.rstrip(','))
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(event, dict) or event.get('type') != types['TCP_CONNECT_ATTEMPT']:
+            continue
+        socket = event['source']['id']
+        params = event.get('params') or {}
+        if event.get('phase') == 1:
+            unfinished[socket] = address_and_port(params.get('address', ''))
+        elif event.get('phase') == 2 and socket in unfinished:
+            destination = unfinished.pop(socket)
+            if 'os_error' in params or 'net_error' in params:
+                failed[destination] += 1
+    failed.update(unfinished.values())
+    return failed
+
+
+def outside_of(net_log, connections):
+    """The CONNECTIONS the net log doesn't account for: not a DNS query, not
+    one of its sockets by local address, and not one of its failed connect
+    attempts to that destination."""
+    known, failed = addresses_of(net_log), failed_attempts_of(net_log)
+    outside = []
+    for connection in sorted(connections):
+        protocol, source, port, destination, destination_port = connection
+        if destination_port in DNS_PORTS or (source, port) in known:
+            continue
+        if protocol == 'tcp' and failed[(destination, destination_port)] > 0:
+            failed[(destination, destination_port)] -= 1
+        else:
+            outside.append(connection)
+    return outside
+
+
 def wipe():
     """Empties the browser's data folder: a fresh profile. Not pm clear, which
     also takes the browser's downloads in MediaStore from it, so that its
@@ -169,9 +280,11 @@ def label(paths):
     shell(f'chcon -R {context} {paths}')
 
 
-def run(name, local_state):
+def run(name, local_state, earlier):
     """A fresh profile, with LOCAL_STATE written before its first start, and
-    the browser open for RUN_SECONDS; returns the net log's text."""
+    the browser open for RUN_SECONDS; returns the net log's text and the
+    browser's connections. EARLIER has the connections already seen, which
+    the kernel still lists for a while; this run's are added to it."""
     wipe()
     uid = shell(f'stat -c %u {DATA}').strip()
     shell(f'mkdir -p -m 771 {DATA}/app_chrome {DATA}/cache')
@@ -183,24 +296,41 @@ def run(name, local_state):
         shell(f"chmod 600 '{DATA}/app_chrome/Local State'")
     shell(f'chown -R {uid}:{uid} {DATA}/app_chrome {DATA}/cache')
     label(f'{DATA}/app_chrome {DATA}/cache')
-    shell(f'echo "_ --disable-fre --no-default-browser-check --no-first-run'
-          f' --log-net-log={NET_LOG} --net-log-capture-mode=Default" > {COMMAND_LINE};'
-          f' chmod 644 {COMMAND_LINE}')
+    shell(f'echo "_ --log-net-log={NET_LOG} --net-log-capture-mode=Default"'
+          f' > {COMMAND_LINE}; chmod 644 {COMMAND_LINE}')
     print(f'{name}: {RUN_SECONDS} s', flush=True)
+    # A read of the table can miss entries: the earlier runs' connections
+    # count as seen as long as the test runs.
+    earlier |= tagged_connections()
+    # Each connection, with the seconds into the run when it was first seen.
+    connections = {}
+    start = time.time()
     # The new tab page first: a fresh profile opens it from the launcher.
     shell(f'monkey -p {PACKAGE} -c android.intent.category.LAUNCHER 1')
-    time.sleep(15)
-    shell(f'am start -a android.intent.action.VIEW -d https://{PAGE}/ {PACKAGE}')
-    time.sleep(RUN_SECONDS - 15)
+    page_opened = False
+    while time.time() < start + RUN_SECONDS:
+        time.sleep(POLL_SECONDS)
+        for connection in tagged_connections() - earlier:
+            connections.setdefault(connection, round(time.time() - start))
+        if not page_opened and time.time() >= start + 15:
+            shell(f'am start -a android.intent.action.VIEW -d https://{PAGE}/ {PACKAGE}')
+            page_opened = True
+    flushed = time.time() + FLUSH_SECONDS
+    while time.time() < flushed:
+        time.sleep(POLL_SECONDS)
+        earlier |= tagged_connections()
     shell(f'am force-stop {PACKAGE}')
+    earlier |= tagged_connections() | set(connections)
     shell(f'rm -f {COMMAND_LINE}')
     path = KEEP / f'{name.replace(" ", "-")}.json'
     adb('pull', NET_LOG, str(path))
-    return path.read_text(errors='replace')
+    path.with_suffix('.connections.json').write_text(
+        json.dumps(sorted([*connection, seconds] for connection, seconds in connections.items())))
+    return path.read_text(errors='replace'), connections
 
 
-def check(name, net_log, defaults):
-    """Prints the run's hosts; returns its failures."""
+def check(name, net_log, connections, defaults):
+    """Prints the run's hosts and connections; returns its failures."""
     seen, ublock, answered = hosts_of(net_log)
     failures = []
     for host in sorted(seen):
@@ -226,6 +356,21 @@ def check(name, net_log, defaults):
         if host not in answered:
             print(f'  FAIL {host} never answered a request')
             failures.append(f'{name}: no answer from {host}')
+    # The page's own connection at least is one of the net log's sockets:
+    # without one, the connections weren't tagged and the check proves nothing.
+    known = addresses_of(net_log)
+    if not any((source, port) in known for _, source, port, _, _ in connections):
+        print('  FAIL no connection of the browser\'s uid is a socket in the net log')
+        failures.append(f'{name}: no tagged connection')
+    outside = outside_of(net_log, connections)
+    print(f'  {len(connections)} connections of the browser\'s uid,'
+          f' {len(outside)} outside the net log')
+    for connection in outside:
+        protocol, _, port, destination, destination_port = connection
+        print(f'  FAIL {protocol} {destination}:{destination_port} (local port {port},'
+              f' at {connections[connection]} s) outside Chromium\'s network stack')
+        failures.append(f'{name}: {protocol} {destination}:{destination_port},'
+                        ' outside the net log')
     return failures
 
 
@@ -246,10 +391,15 @@ def main():
     shell(f'am force-stop {PACKAGE}')
     shell(f'tar -C {DATA} -cf {BACKUP} .')
     failures = []
+    uid = shell(f'stat -c %u {DATA}').strip()
+    earlier = set()
     try:
+        mark_connections(uid, True)
         for name, local_state in (('defaults', None), ('shut in', SHUT_IN)):
-            failures += check(name, run(name, local_state), local_state is None)
+            net_log, connections = run(name, local_state, earlier)
+            failures += check(name, net_log, connections, local_state is None)
     finally:
+        mark_connections(uid, False)
         wipe()
         # As root, tar restores the files' owners too.
         shell(f'rm -f {COMMAND_LINE}; tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')

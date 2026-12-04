@@ -41,7 +41,8 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
     private static final String[] PRESETS = {"Direct", "Through my server", "Shut in"};
     private static final String[] PRESET_DESCRIPTIONS = {
         "Everything stays current, straight from each source.",
-        "Everything stays current, all through your Helium services server.",
+        "Everything stays current, all through your Helium services server but DRM, which"
+                + " only Google provides.",
         "Nothing is downloaded unless you ask. Routes stay as you set them below.",
         "Your own mix. Change any row below."
     };
