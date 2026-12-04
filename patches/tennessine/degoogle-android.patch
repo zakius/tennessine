@@ -2,6 +2,7 @@
 # - no first run (Google's terms, sign-in and metrics pages);
 # - Settings without Google sign-in, "You and Google" or Google services: Firefox Sync heads it;
 # - no "Sign in to Chrome" promos (Autofill settings, new tab page, bookmarks, history);
+# - no Google account button in the toolbar;
 # - no Discover feed under the new tab page, and its tips about Chrome's features off by default;
 # - no Google Sans from Play Services' font provider at startup.
 --- a/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
@@ -106,3 +107,15 @@
          if (!mProfileDataCache.getAccounts().isFulfilled()
                  || !mSigninManager.didAccountsFetchSucceed()) {
              // If accounts are not available in ProfileDataCache yet, then don't shown the
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java
+@@ -253,7 +253,8 @@
+     }
+ 
+     void updateButtonVisibility(boolean shouldShowOnPage) {
+-        mShouldShowOnPage = shouldShowOnPage;
++        // tennessine: no Google sign-in, so no account button in the toolbar.
++        mShouldShowOnPage = false;
+ 
+         // INFLATE_BUTTON is true as long as the button should exist on the current page.
+         mModel.set(SigninButtonProperties.SHOULD_SHOW_ON_PAGE, mShouldShowOnPage);
