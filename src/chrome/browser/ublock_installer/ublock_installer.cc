@@ -13,6 +13,7 @@
 #include "base/one_shot_event.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/time/time.h"
 #include "base/values.h"
 #include "base/version.h"
 #include "chrome/browser/profiles/profile.h"
@@ -158,6 +159,14 @@ void UBlockInstaller::OnExtensionsReady() {
 void UBlockInstaller::OnDownloaded(base::FilePath zip) {
   loader_.reset();
   if (zip.empty()) {
+    if (++failed_downloads_ <= 3) {
+      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+          FROM_HERE,
+          base::BindOnce(&UBlockInstaller::OnExtensionsReady,
+                         weak_factory_.GetWeakPtr()),
+          base::Seconds(30));
+      return;
+    }
     LOG(WARNING) << "uBlock Origin: download failed, trying at the next start";
     return;
   }
