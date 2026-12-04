@@ -58,8 +58,8 @@ Lines added, includes and comments counted; TabImpl changes 8 more.
 | `chrome/browser/ui/android/tab_model/android_live_tab_context.cc` | 5 | A closed tab reopened in the background. |
 | `chrome/browser/sessions/session_restore_android.cc` | 6 | A closed tab reopened in place of the current one. |
 | `chrome/android/BUILD.gn` | 2 | `ContainersBridge.java`'s JNI. |
-| `tennessine/chromium_src/chrome/android/chrome_java_ext_sources.gni` | 4 | Our Java in `chrome_java` (Vanadium's list). |
-| `android_chrome_ext_strings.grdp`, `android_chrome_strings_pl.xtb` | 16 | The menu item, the Settings title and the chooser's two choices, in English and Polish. Settings' other text is English only, as in Web apps. |
+| `chrome/android/tennessine_java.gni` | 4 | Our Java in `chrome_java` (the list `android-hooks.patch` adds). |
+| `tennessine_strings.grdp`, `android_chrome_strings_pl.xtb` | 16 | The menu item, the Settings title and the chooser's two choices, in English and Polish. Settings' other text is English only, as in Web apps. |
 
 `patches/tennessine/containers-ui.patch`:
 
