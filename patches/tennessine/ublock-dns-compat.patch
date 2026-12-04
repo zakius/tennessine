@@ -1,6 +1,8 @@
 # uBlock Origin's CNAME uncloaking with Helium's DNS API (helium/core/ublock-dns-uncloaking.patch):
 # Helium bundles uBO as a component, tennessine installs it (src/chrome/browser/ublock_installer),
-# so the API and webRequest's blocking promises go to its ID in any location.
+# so the API's allowlist entry and webRequest's blocking promises go to its ID in any location.
+# The dns API itself is open to any extension, as in the old build: an unbranded build runs as
+# the trunk channel, which Chromium's dev-channel entry for it admits.
 --- a/extensions/common/api/_permission_features.json
 +++ b/extensions/common/api/_permission_features.json
 @@ -243,7 +243,6 @@
