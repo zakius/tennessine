@@ -14,7 +14,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 out=$(mkdir -p "$1" && realpath "$1")
 cache=$(mkdir -p "$2" && realpath "$2")
 crate=$ROOT/dubna/rust/oganesson_sync
-api=34  # Vanadium's minSdk
+api=34  # Android 14 NDK target for NSS/Rust sync library
 case ${3:-arm64} in
   arm64) arch=arm64 abi=arm64-v8a triple=aarch64-linux-android ;;
   x64) arch=x86_64 abi=x86_64 triple=x86_64-linux-android ;;

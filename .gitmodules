@@ -1,9 +1,6 @@
-[submodule "vanadium"]
-	path = vanadium
-	url = https://github.com/GrapheneOS/Vanadium.git
-[submodule "titanium"]
-	path = titanium
-	url = https://github.com/jqssun/android-titanium-browser.git
 [submodule "dubna"]
 	path = dubna
 	url = https://github.com/zakius/dubna.git
+[submodule "helium"]
+	path = helium
+	url = https://github.com/imputnet/helium.git

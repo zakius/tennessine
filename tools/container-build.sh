@@ -13,7 +13,6 @@ set -e
 [ -f /keys/test.jks ] && [ -f /keys/local.properties ] || { echo "no signing key in /keys" >&2; exit 1; }
 git config --global user.name tennessine-build
 git config --global user.email build@localhost
-source common.sh
 SCRIPT_DIR=$PWD
 # The time each step starts, for finding where a slow build spends it.
 step() { echo "[$(date +%T)] $*"; }
@@ -21,13 +20,40 @@ step() { echo "[$(date +%T)] $*"; }
 [ -f depot_tools/python3_bin_reldir.txt ] || (cd depot_tools && ./ensure_bootstrap)
 export PATH="$PWD/depot_tools:$PATH"
 
+# Deflates compressed APK entries (native libs included) at level $3 (default 9; 11 is Zopfli),
+# zipaligns for stored entries, and signs with the release keystore mounted at /keys.
+sign_apk() {
+  local in_apk=$1 out_apk=$2 level=${3:-9}
+  local apksigner build_tools
+  apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -n 1)
+  build_tools=$(dirname "$apksigner")
+  # shellcheck disable=SC1091
+  source /keys/local.properties
+  python3 "$SCRIPT_DIR/tools/repack_apk.py" "$in_apk" "$in_apk.repacked" "$level"
+  "$build_tools/zipalign" -f 4 "$in_apk.repacked" "$in_apk.aligned"
+  rm -f "$in_apk.repacked"
+  "$apksigner" sign -verbose -ks /keys/test.jks \
+    --ks-pass "pass:$storePassword" --key-pass "pass:$keyPassword" \
+    --ks-key-alias "$keyAlias" --out "$out_apk" "$in_apk.aligned"
+  rm -f "$in_apk.aligned"
+}
+
+# Compiles our C++ files' objects in $1 (dubna/tools/ours.py), all of them even after an
+# error, so the build stops on one of ours minutes in instead of hours. Run in chromium/src.
+build_ours() {
+  local ours
+  ours=$(python3 "$SCRIPT_DIR/dubna/tools/ours.py" "$1" "$SCRIPT_DIR/dubna/src" "$SCRIPT_DIR/src" \
+    $(sed "/^#/d;/^$/d;s|^|$SCRIPT_DIR/|" "$SCRIPT_DIR/patches/series")) || return 1
+  [ -z "$ours" ] || autoninja ${JOBS:+-j $JOBS} -C "$1" -k 0 $ours
+}
+
 # Back to the Chromium tag (a previous prepare left the tree patched), the patches, gclient's
 # dependencies and hooks, and post-sync.sh. Ignored files (gclient dependencies, out/) stay, so
 # the sync and the compile resume from where they were. Files whose content comes out as at the
 # last prepare get their old time back (tools/keep_mtimes.py), so only what changed recompiles.
 prepare() {
   local keep="python3 $SCRIPT_DIR/tools/keep_mtimes.py" state=/build/keep-mtimes.json
-  local trees="$PWD/chromium/src $PWD/chromium/src/third_party/devtools-frontend/src $PWD/chromium/src/v8"
+  local trees="$PWD/chromium/src $PWD/chromium/src/third_party/search_engines_data/resources $PWD/chromium/src/v8"
   mkdir -p chromium/src
   cd chromium/src
   if [ -d .git ]; then
@@ -37,9 +63,8 @@ prepare() {
     git am --abort 2>/dev/null || true
     git reset -q --hard
     git clean -qfd
-    # post-sync.sh edits these gclient dependencies, which the reset above doesn't reach: left
-    # edited, the next sync refuses to move them to a new Chromium's revision.
-    git -C third_party/devtools-frontend/src checkout -q -- . 2>/dev/null || true
+    # Reset gclient dependencies that patches or post-sync.sh edit so gclient sync can move them.
+    git -C third_party/search_engines_data/resources checkout -q -- . 2>/dev/null || true
     git -C v8 checkout -q -- . 2>/dev/null || true
   else
     git init -q
@@ -56,20 +81,18 @@ prepare() {
   fi
   git checkout -q $VERSION
   cp $SCRIPT_DIR/.gclient ../.gclient
-  step "prepare: apply the patches"
-  python3 $SCRIPT_DIR/tennessine.py apply
-  step "prepare: gclient sync and hooks"
-  # gclient sync only when what it reads changed: an unchanged sync takes a minute, and moving
-  # the dependencies back makes the hooks apply Vanadium's v8 and search engine patches again,
-  # which recompiles hundreds of files.
+  step "prepare: gclient sync"
+  # gclient sync before applying patches so subprojects (search_engines_data) are present and clean.
   local synced
-  synced=$(find $SCRIPT_DIR/vanadium/subprojects_patches -type f | sort |
-    xargs cat $SCRIPT_DIR/.gclient DEPS | sha256sum | cut -d' ' -f1)
+  synced=$(cat "$SCRIPT_DIR/.gclient" DEPS | sha256sum | cut -d' ' -f1)
   if [ "$(cat /build/synced 2>/dev/null)" != "$synced" ]; then
     rm -f /build/synced
     gclient sync -D --no-history --nohooks
     echo "$synced" > /build/synced
   fi
+  step "prepare: apply the patches"
+  python3 $SCRIPT_DIR/tennessine.py apply
+  step "prepare: gclient runhooks"
   gclient runhooks
   # The image has the dependencies of the install-build-deps it was made with.
   cmp -s /tmp/deps/install-build-deps.py build/install-build-deps.py || ./build/install-build-deps.sh --no-prompt
@@ -122,9 +145,6 @@ step "the APK"
 autoninja ${JOBS:+-j $JOBS} -C $OUT chrome_public_apk
 mv $(find $OUT/apks -name 'Chrome*.apk') out/tmp/$VERSION-$ABI.apk
 export PATH=$PWD/third_party/jdk/current/bin/:$PATH ANDROID_HOME=$PWD/third_party/android_sdk/public
-export LOCAL_TEST_JKS=$(base64 -w0 /keys/local.properties) STORE_TEST_JKS=$(base64 -w0 /keys/test.jks)
-set_keys
 step "repack and sign"
 sign_apk out/tmp/$VERSION-$ABI.apk out/release/$VERSION-$ABI.apk ${RELEASE:+11}
-rm -rf $SCRIPT_DIR/keys
 step "done"
