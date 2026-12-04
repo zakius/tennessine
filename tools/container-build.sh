@@ -47,25 +47,32 @@ build_ours() {
   [ -z "$ours" ] || autoninja ${JOBS:+-j $JOBS} -C "$1" -k 0 $ours
 }
 
+# The checkouts of gclient's dependencies in the tree in the current directory: the gitlinks of
+# its HEAD that have one.
+dependencies() {
+  git ls-tree -r HEAD | awk '$2 == "commit" { print $4 }' | while read -r dep; do
+    if [ -e "$dep/.git" ]; then echo "$PWD/$dep"; fi
+  done
+}
+
 # Back to the Chromium tag (a previous prepare left the tree patched), the patches, gclient's
 # dependencies and hooks, and post-sync.sh. Ignored files (gclient dependencies, out/) stay, so
 # the sync and the compile resume from where they were. Files whose content comes out as at the
 # last prepare get their old time back (tools/keep_mtimes.py), so only what changed recompiles.
 prepare() {
   local keep="python3 $SCRIPT_DIR/tools/keep_mtimes.py" state=/build/keep-mtimes.json
-  local trees="$PWD/chromium/src $PWD/chromium/src/third_party/search_engines_data/resources $PWD/chromium/src/v8"
   mkdir -p chromium/src
   cd chromium/src
   if [ -d .git ]; then
     step "prepare: record file times"
-    $keep save $state $trees
+    $keep save $state $PWD $(dependencies)
     step "prepare: reset the tree"
     git am --abort 2>/dev/null || true
+    # gclient dependencies that patches, post-sync.sh or domain substitution edit, so that
+    # gclient sync can move them.
+    for dep in $(dependencies); do git -C $dep checkout -q -- .; done
     git reset -q --hard
     git clean -qfd
-    # Reset gclient dependencies that patches or post-sync.sh edit so gclient sync can move them.
-    git -C third_party/search_engines_data/resources checkout -q -- . 2>/dev/null || true
-    git -C v8 checkout -q -- . 2>/dev/null || true
   else
     git init -q
     git remote add origin https://chromium.googlesource.com/chromium/src.git
@@ -99,7 +106,7 @@ prepare() {
   step "prepare: post-sync.sh"
   source $SCRIPT_DIR/post-sync.sh
   step "prepare: restore file times"
-  $keep restore $state $trees
+  $keep restore $state $PWD $(dependencies)
   mv /build/prepared.json.new .tennessine-prepared.json
   cd $SCRIPT_DIR
 }

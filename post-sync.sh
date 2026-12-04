@@ -19,3 +19,8 @@ sed -i '/^#include "v8-version.h"/d' v8/include/v8.h
 # The strings say tennessine where Chromium's say Chrome or Chromium, translations too
 # (tools/name_substitution.py, Helium's name substitution with our name).
 python3 "$SCRIPT_DIR/tools/name_substitution.py" "$PWD" > /dev/null
+
+# Domain substitution, as in Helium's build: Google's hosts and a few others in the code become
+# blocked names under qjz9zk, in Helium's list of files and ours for Android's Java
+# (tools/domain_substitution.py), so what the patches leave in place never reaches them.
+python3 "$SCRIPT_DIR/tools/domain_substitution.py" apply "$PWD"

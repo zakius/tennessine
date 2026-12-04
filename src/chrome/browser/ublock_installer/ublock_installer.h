@@ -5,6 +5,7 @@
 #define CHROME_BROWSER_UBLOCK_INSTALLER_UBLOCK_INSTALLER_H_
 
 #include <memory>
+#include <string>
 
 #include "base/files/file_path.h"
 #include "base/memory/raw_ptr.h"
@@ -12,6 +13,7 @@
 #include "base/no_destructor.h"
 #include "chrome/browser/profiles/profile_keyed_service_factory.h"
 #include "components/keyed_service/core/keyed_service.h"
+#include "components/prefs/pref_change_registrar.h"
 
 class Profile;
 
@@ -34,7 +36,10 @@ namespace ublock_installer {
 // tried again three times, 30 s apart: at a cold start, Android can keep a new
 // process off the network for a moment. After that (offline, say), it's tried
 // again at the next start; a copy the user removed
-// stays removed.
+// stays removed. Browser traffic's content-blocker row decides: the download
+// waits while the row doesn't download automatically and directly. A change to
+// the row reloads uBO, which reads it from its managed storage when it starts
+// (extensions/browser/api/storage/ublock_managed_storage.h).
 class UBlockInstaller : public KeyedService {
  public:
   explicit UBlockInstaller(Profile* profile);
@@ -46,10 +51,15 @@ class UBlockInstaller : public KeyedService {
   void OnExtensionsReady();
   void OnDownloaded(base::FilePath zip);
   void OnUnpacked(base::FilePath extension_dir);
+  void OnTrafficChanged();
 
   const raw_ptr<Profile> profile_;
+  PrefChangeRegistrar traffic_registrar_;
+  std::string managed_state_;
   std::unique_ptr<network::SimpleURLLoader> loader_;
   int failed_downloads_ = 0;
+  // A download started at this start, unless it failed.
+  bool started_ = false;
   base::WeakPtrFactory<UBlockInstaller> weak_factory_{this};
 };
 

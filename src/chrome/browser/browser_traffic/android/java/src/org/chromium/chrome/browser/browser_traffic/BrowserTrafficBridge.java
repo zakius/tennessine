@@ -1,0 +1,82 @@
+// Copyright 2026 The tennessine Authors
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+package org.chromium.chrome.browser.browser_traffic;
+
+import org.jni_zero.JNINamespace;
+import org.jni_zero.JniType;
+import org.jni_zero.NativeMethods;
+
+import org.chromium.base.Callback;
+import org.chromium.build.annotations.NullMarked;
+
+/**
+ * dubna's browser traffic (components/browser_traffic) for Settings > Browser traffic: the rows'
+ * settings and the server, in Local State. A change marks the settings as chosen; the browser's
+ * monitor passes it on.
+ */
+@NullMarked
+@JNINamespace("browser_traffic")
+public final class BrowserTrafficBridge {
+    // browser_traffic::Row.
+    public static final int CERTIFICATES = 0;
+    public static final int DRM = 1;
+    public static final int EXTENSIONS = 2;
+    public static final int CONTENT_BLOCKER = 3;
+
+    // browser_traffic::Preset.
+    public static final int PRESET_DIRECT = 0;
+    public static final int PRESET_THROUGH_SERVER = 1;
+    public static final int PRESET_SHUT_IN = 2;
+    public static final int PRESET_CUSTOM = 3;
+
+    private BrowserTrafficBridge() {}
+
+    @NativeMethods
+    public interface Natives {
+        int getPreset();
+
+        void applyPreset(int preset);
+
+        @JniType("std::vector<int32_t>")
+        int[] getShownRows();
+
+        boolean isAutomatic(int row);
+
+        void setAutomatic(int row, boolean automatic);
+
+        /** Whether the row can go either way, direct or through the server. */
+        boolean canProxy(int row);
+
+        boolean isProxied(int row);
+
+        void setProxied(int row, boolean proxied);
+
+        /** Proxied without a valid server. */
+        boolean isIdle(int row);
+
+        /** The server, or empty while there is none. */
+        @JniType("std::string")
+        String getServer();
+
+        /** Empty clears it. False, and nothing changed, for an address that can't be one. */
+        boolean setServer(@JniType("std::string") String url);
+
+        boolean isHealthCheckPeriodic();
+
+        void setHealthCheckPeriodic(boolean periodic);
+
+        /** Asks the server for helium-services' connectivity check; false without a server. */
+        void checkServer(@JniType("base::OnceCallback<void(bool)>") Callback<Boolean> callback);
+
+        /** Whether every certificate component's update check succeeded. */
+        void updateCertificatesNow(
+                @JniType("base::OnceCallback<void(bool)>") Callback<Boolean> callback);
+
+        /** Milliseconds since the epoch, 0 for never. */
+        long getCertificatesUpdated();
+
+        boolean certificatesStale();
+    }
+}

@@ -1,0 +1,54 @@
+# What Android asks Google for that desktop doesn't, off: the new tab page's popular sites (their
+# list and icons), the optimization guide's models (tennessine keeps a placeholder API key, which
+# would let them download), and Safe Browsing, which on Android goes through Google Play services.
+# Safe Browsing is only off by default: the user can turn it on in Settings.
+--- a/chrome/browser/ntp_tiles/chrome_most_visited_sites_factory.cc
++++ b/chrome/browser/ntp_tiles/chrome_most_visited_sites_factory.cc
+@@ -36,16 +36,9 @@
+ namespace {
+ 
+ bool ShouldCreatePopularSites(Profile* profile) {
+-#if BUILDFLAG(IS_ANDROID)
+-  if (search::IsWebUiNtpEnabledForDesktopAndroid() &&
+-      base::FeatureList::IsEnabled(chrome::android::kUseWebUiNtp3PDSE)) {
+-    // TODO(crbug.com/572038495): Remove Popular Sites for 1P NTPs.
+-    return search::DefaultSearchProviderIsGoogle(profile);
+-  }
+-  return true;
+-#else
++  // tennessine: none on Android either. Their list and icons come from
++  // Google's servers, and the new tab page shows only sites the user visited.
+   return false;
+-#endif
+ }
+ bool ShouldCreateEnterpriseShortcutsManager() {
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || \
+--- a/components/optimization_guide/core/delivery/prediction_model_download_manager.cc
++++ b/components/optimization_guide/core/delivery/prediction_model_download_manager.cc
+@@ -211,8 +211,10 @@
+           ::switches::kEnableBenchmarking)) {
+     return false;
+   }
+-  return (ShouldSkipGoogleApiKeyConfigurationCheck() ||
+-          google_apis::HasAPIKeyConfigured()) &&
++  // tennessine: only with the switch. The models come from Google's
++  // optimization guide server, which oganesson never asks: it has no Google
++  // API key.
++  return ShouldSkipGoogleApiKeyConfigurationCheck() &&
+          local_state_->GetBoolean(::prefs::kComponentUpdatesEnabled);
+ }
+ 
+--- a/components/safe_browsing/core/common/safe_browsing_prefs.cc
++++ b/components/safe_browsing/core/common/safe_browsing_prefs.cc
+@@ -363,8 +363,10 @@
+       prefs::kSafeBrowsingEsbProtegoPingWithTokenLastLogTime, base::Time());
+   registry->RegisterTimePref(
+       prefs::kSafeBrowsingEsbProtegoPingWithoutTokenLastLogTime, base::Time());
++  // tennessine: off until the user turns it on. On Android it asks Google
++  // through Google Play services; oganesson has no Safe Browsing.
+   registry->RegisterBooleanPref(
+-      prefs::kSafeBrowsingEnabled, true,
++      prefs::kSafeBrowsingEnabled, false,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+   if (base::FeatureList::IsEnabled(kEsbAsASyncedSetting)) {
+     registry->RegisterBooleanPref(
