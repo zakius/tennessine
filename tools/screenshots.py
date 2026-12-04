@@ -195,17 +195,19 @@ def set_up(apk):
     # start is tried again 30 s later, or only at the next start in builds before that retry.
     installed = lambda: subprocess.run([ADB, 'shell', f'ls {DATA}/app_chrome/Default/Extensions/{UBLOCK}'],
                                        capture_output=True).returncode == 0
-    for _ in range(4):
-        deadline = time.time() + 60
+    for attempt in range(3):
+        if attempt:
+            shell(f'am force-stop {PACKAGE}')
+            shell(start)
+        deadline = time.time() + 100  # the download and its three retries
         while time.time() < deadline and not installed():
             time.sleep(2)
         if installed():
             break
-        shell(f'am force-stop {PACKAGE}')
-        shell(start)
     else:
         sys.exit('screenshots: uBlock Origin did not install')
-    time.sleep(5)  # its files land before it loads
+    # The folder comes first; Preferences, which record the install, are saved up to 10 s later.
+    time.sleep(15)
     shell(f'am force-stop {PACKAGE}')
     shell('rm -f /data/local/tmp/chrome-command-line')
     # The address bar at the bottom: Local State's pref and the toolbar's own,
