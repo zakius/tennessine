@@ -1,0 +1,24 @@
+# An extension whose process Android ends (or that crashes) is loaded again 10 seconds later. Desktop
+# Chromium offers that in a crash bubble, which phones don't have.
+--- a/chrome/browser/extensions/extension_service.cc
++++ b/chrome/browser/extensions/extension_service.cc
+@@ -813,6 +813,19 @@
+       FROM_HERE, base::BindOnce(&ExtensionRegistrar::TerminateExtension,
+                                 extension_registrar_->GetWeakPtr(),
+                                 extension_host->extension_id()));
++
++#if BUILDFLAG(IS_ANDROID)
++  // tennessine: Android ends a background app's processes when it needs
++  // memory, extensions' too, and a phone has no crash bubble to reload them
++  // from: uBlock Origin would stay off until the next start. Load it again
++  // after a pause, so one that crashes at once restarts every 10 s at most.
++  base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
++      FROM_HERE,
++      base::BindOnce(&ExtensionRegistrar::ReloadExtensionWithQuietFailure,
++                     extension_registrar_->GetWeakPtr(),
++                     extension_host->extension_id()),
++      base::Seconds(10));
++#endif
+ }
+ 
+ void ExtensionService::OnRenderProcessHostCreated(

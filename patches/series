@@ -62,6 +62,8 @@ patches/tennessine/list-mode-tab-switcher.patch
 # Chrome extensions on a phone, on desktop Android's extension support. Before the toolbar layout,
 # which places their buttons.
 patches/tennessine/extensions-phone.patch
+# Extensions whose process Android ends are loaded again.
+patches/tennessine/extensions-reload-after-kill.patch
 patches/tennessine/toolbar-items.patch
 patches/tennessine/toolbar-hide-on-scroll.patch
 patches/tennessine/toolbar-swipe-offset-tags.patch
