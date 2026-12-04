@@ -26,8 +26,8 @@
 #include "chrome/browser/android/tab_android.h"
 #include "chrome/browser/containers/container.h"
 #include "chrome/browser/containers/containers_platform.h"
-#include "chrome/browser/containers/containers_service.h"
-#include "chrome/browser/containers/containers_service_factory.h"
+#include "chrome/browser/containers/containers_manager.h"
+#include "chrome/browser/containers/containers_manager_factory.h"
 #include "chrome/browser/containers/containers_tabs.h"
 #include "chrome/browser/containers/traffic_control.h"
 #include "chrome/browser/profiles/profile.h"
@@ -125,8 +125,8 @@ bool OpenInNewTab(content::WebContents* source,
   return true;
 }
 
-ContainersService* ServiceOf(Profile* profile) {
-  return ContainersServiceFactory::GetForProfile(profile);
+ContainersManager* ServiceOf(Profile* profile) {
+  return ContainersManagerFactory::GetForProfile(profile);
 }
 
 std::string ToJson(const base::ListValue& list) {
@@ -204,7 +204,7 @@ void CloseTabsInContainer(Profile* profile, const std::string& id) {
 }  // namespace containers
 
 using containers::Container;
-using containers::ContainersService;
+using containers::ContainersManager;
 
 // Java gives the containers of every tab once all are loaded: those of the
 // open windows, of the windows that aren't open, the archived ones and the
@@ -326,7 +326,7 @@ static std::string JNI_ContainersBridge_ContainerOf(
 static jint JNI_ContainersBridge_ColorOfContainer(JNIEnv* env,
                                                   Profile* profile,
                                                   const std::string& id) {
-  ContainersService* service =
+  ContainersManager* service =
       id.empty() ? nullptr : containers::ServiceOf(profile);
   std::optional<Container> container =
       service ? service->Get(id) : std::nullopt;
@@ -366,7 +366,7 @@ static void JNI_ContainersBridge_OpenInNewTab(JNIEnv* env,
 static std::string JNI_ContainersBridge_GetContainers(JNIEnv* env,
                                                       Profile* profile) {
   base::ListValue list;
-  if (ContainersService* service = containers::ServiceOf(profile)) {
+  if (ContainersManager* service = containers::ServiceOf(profile)) {
     for (const Container& container : service->GetContainers()) {
       list.Append(container.ToDict().Set(
           "argb", static_cast<int>(container.color_value())));
@@ -447,13 +447,13 @@ static void JNI_ContainersBridge_SetNewTabSetting(JNIEnv* env,
 // or "".
 static std::string JNI_ContainersBridge_NewTabContainer(JNIEnv* env,
                                                         Profile* profile) {
-  ContainersService* service = containers::ServiceOf(profile);
+  ContainersManager* service = containers::ServiceOf(profile);
   return service ? service->NewTabContainer() : std::string();
 }
 
 static std::string JNI_ContainersBridge_CreateTemporary(JNIEnv* env,
                                                         Profile* profile) {
-  ContainersService* service = containers::ServiceOf(profile);
+  ContainersManager* service = containers::ServiceOf(profile);
   return service ? service->CreateTemporary().id : std::string();
 }
 

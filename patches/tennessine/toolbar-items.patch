@@ -3,21 +3,39 @@
 # before it go to a new start container. Items can be hidden, except the address bar and the menu.
 --- a/chrome/android/java/res/xml/main_preferences.xml
 +++ b/chrome/android/java/res/xml/main_preferences.xml
-@@ -46,6 +46,11 @@
+@@ -45,6 +45,11 @@ found in the LICENSE file.
+         android:key="address_bar"
          android:order="7"
          android:title="@string/address_bar_settings"/>
-     <org.chromium.components.browser_ui.settings.ChromeBasePreference
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
 +        android:fragment="org.chromium.chrome.browser.toolbar_items.ToolbarItemsSettings"
 +        android:key="toolbar_items"
 +        android:order="7"
 +        android:title="@string/toolbar_items_title"/>
-+    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
          android:fragment="org.chromium.chrome.browser.privacy.settings.PrivacySettings"
          android:key="privacy"
-         android:order="8"
+--- a/chrome/android/tennessine_java.gni
++++ b/chrome/android/tennessine_java.gni
+@@ -6,4 +6,5 @@ tennessine_java_sources = [
+ 
+ tennessine_java_deps = [
+   "//chrome/browser/firefox_sync/android:java",
++  "//chrome/browser/toolbar_items/android:java",
+ ]
+--- a/chrome/browser/ui/android/strings/tennessine_strings.grdp
++++ b/chrome/browser/ui/android/strings/tennessine_strings.grdp
+@@ -11,4 +11,7 @@
+   <message name="IDS_FIREFOX_SYNC_TAB_SENT" desc="Toast after choosing the device on the Firefox account to send a tab to">
+     Sent to <ph name="DEVICE">%1$s<ex>Firefox on Laptop</ex></ph>
+   </message>
++  <message name="IDS_TOOLBAR_ITEMS_TITLE" desc="Title of the setting and screen that order and hide the toolbar items">
++    Toolbar layout
++  </message>
+ </grit-part>
 --- a/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
 +++ b/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
-@@ -35,6 +35,16 @@
+@@ -35,6 +35,16 @@ found in the LICENSE file.
          app:tint="@color/default_icon_color_tint_list"
          android:visibility="gone" />
  
@@ -36,7 +54,7 @@
          android:visibility="gone"
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
-@@ -163,6 +163,8 @@
+@@ -163,6 +163,8 @@ public class ToolbarPhone extends ToolbarLayout
      private MonotonicObservableSupplier<Tracker> mTrackerSupplier;
  
      private ViewGroup mToolbarButtonsContainer;
@@ -45,7 +63,7 @@
      private @MonotonicNonNull OptionalButtonCoordinator mOptionalButtonCoordinator;
      // Non-null after inflation occurs.
      private ImageView mHomeButton;
-@@ -379,6 +381,8 @@
+@@ -384,6 +386,8 @@ public class ToolbarPhone extends ToolbarLayout
              mToolbarButtonsContainer = findViewById(R.id.toolbar_buttons);
              mHomeButton = findViewById(R.id.home_button);
              mToolbarBackButton = findViewById(R.id.back_button);
@@ -54,7 +72,7 @@
  
              mToolbarBackground =
                      new ColorDrawable(getToolbarColorForVisualState(VisualState.NORMAL));
-@@ -875,13 +879,17 @@
+@@ -880,13 +884,17 @@ public class ToolbarPhone extends ToolbarLayout
  
          // If home button is visible, mHomeButton.getMeasuredWidth() should be returned as the left
          // bound.
@@ -73,7 +91,7 @@
  
          return padding;
      }
-@@ -1264,6 +1272,7 @@
+@@ -1269,6 +1277,7 @@ public class ToolbarPhone extends ToolbarLayout
  
          int toolbarButtonVisibility = getToolbarButtonVisibility();
          mToolbarButtonsContainer.setVisibility(toolbarButtonVisibility);
@@ -81,7 +99,7 @@
          boolean showBackButtonOutside = shouldShowBackButtonOutside();
          // Enforce mutual exclusivity: if the back button should be shown outside,
          // we must hide the home button to prevent them from overlapping during transitions.
-@@ -1503,6 +1512,7 @@
+@@ -1512,6 +1521,7 @@ public class ToolbarPhone extends ToolbarLayout
          mLocationBar.getPhoneCoordinator().setTranslationX(0);
          if (!mUrlFocusChangeInProgress) {
              mToolbarButtonsContainer.setTranslationY(0);
@@ -89,7 +107,7 @@
              mHomeButton.setTranslationY(0);
          }
  
-@@ -1640,6 +1650,7 @@
+@@ -1649,6 +1659,7 @@ public class ToolbarPhone extends ToolbarLayout
          int transY = mTabSwitcherState == STATIC_TAB ? Math.min(mNtpSearchBoxTranslation.y, 0) : 0;
  
          mToolbarButtonsContainer.setTranslationY(transY);
@@ -97,7 +115,7 @@
          mHomeButton.setTranslationY(transY);
      }
  
-@@ -1658,9 +1669,13 @@
+@@ -1667,9 +1678,13 @@ public class ToolbarPhone extends ToolbarLayout
          canvas.save();
          canvas.clipRect(mBackgroundOverlayBounds);
  
@@ -112,7 +130,7 @@
  
          if (mBackButtonCoordinator != null && mBackButtonCoordinator.isVisible()) {
              drawChild(canvas, mToolbarBackButton, SystemClock.uptimeMillis());
-@@ -1688,7 +1703,9 @@
+@@ -1697,7 +1712,9 @@ public class ToolbarPhone extends ToolbarLayout
          // it's not supposed to. (See https://crbug.com/40896761 for an example of this happening).
          if (mOptionalButtonCoordinator != null
                  && mOptionalButtonCoordinator.getViewVisibility() != View.GONE
@@ -123,16 +141,7 @@
              canvas.save();
              ViewUtils.translateCanvasToView(
                      mToolbarButtonsContainer,
-@@ -1698,7 +1715,7 @@
-             canvas.restore();
-         }
- 
--        { View extContainer = findViewById(R.id.extensions_toolbar_container); if (extContainer != null && extContainer.getVisibility() != View.GONE && extContainer.getWidth() != 0) { canvas.save(); ViewUtils.translateCanvasToView(mToolbarButtonsContainer, extContainer, canvas); extContainer.draw(canvas); canvas.restore(); } }
-+        { View extContainer = findViewById(R.id.extensions_toolbar_container); if (extContainer != null && extContainer.getVisibility() != View.GONE && extContainer.getWidth() != 0 && extContainer.getParent() == mToolbarButtonsContainer) { canvas.save(); ViewUtils.translateCanvasToView(mToolbarButtonsContainer, extContainer, canvas); extContainer.draw(canvas); canvas.restore(); } }
-         // Draw the signin button if visible.
-         if (mSigninButtonCoordinator != null && mSigninButtonCoordinator.isVisible()) {
-             View signinButtonView = mSigninButtonCoordinator.getViewForDrawing();
-@@ -1715,14 +1732,21 @@
+@@ -1726,14 +1743,21 @@ public class ToolbarPhone extends ToolbarLayout
                  getTabSwitcherButtonCoordinator();
          if (tabSwitcherButtonCoordinator != null
                  && tabSwitcherButtonCoordinator.isVisible()
@@ -156,7 +165,16 @@
              menuButtonCoordinator.drawTabSwitcherAnimationOverlay(
                      mToolbarButtonsContainer, canvas, rgbAlpha);
          }
-@@ -2136,6 +2160,55 @@
+@@ -1861,6 +1885,8 @@ public class ToolbarPhone extends ToolbarLayout
+         if (button == null || button.getVisibility() == View.GONE || button.getWidth() == 0) {
+             return;
+         }
++        // An item the toolbar order moved out of the end buttons draws with its new parent.
++        if (button.getParent() != mToolbarButtonsContainer) return;
+         canvas.save();
+         ViewUtils.translateCanvasToView(mToolbarButtonsContainer, button, canvas);
+         button.draw(canvas);
+@@ -2161,6 +2187,55 @@ public class ToolbarPhone extends ToolbarLayout
          }
      }
  
@@ -212,7 +230,7 @@
      private boolean shouldShowBackButtonOutside() {
          return mIsToolbarUiRefactorEnabled
                  && !ToolbarVariationUtils.shouldBackButtonBeInOmnibox()
-@@ -2762,6 +2835,7 @@
+@@ -2787,6 +2862,7 @@ public class ToolbarPhone extends ToolbarLayout
              homeBtnVis = toolbarBtnsVis;
          }
          mToolbarButtonsContainer.setVisibility(toolbarBtnsVis);
@@ -220,25 +238,3 @@
          mHomeButton.setVisibility(homeBtnVis);
  
          if (mToolbarBackButton != null) {
---- a/tennessine/chromium_src/chrome/android/chrome_java_ext_deps.gni
-+++ b/tennessine/chromium_src/chrome/android/chrome_java_ext_deps.gni
-@@ -7,6 +7,7 @@
- # Three lines of code for minimizing conflicts in rebasing changes
- chrome_java_ext_full_path_deps = [
-   "//chrome/browser/firefox_sync/android:java",
-+  "//chrome/browser/toolbar_items/android:java",
-   "//chrome/browser/password_manager/android:java",
-   "//tennessine/android_config/parser:config_app_parser_java",
-   "//tennessine/android_config/proto:config_proto_java",
---- a/tennessine/chromium_src/chrome/browser/ui/android/strings/android_chrome_ext_strings.grdp
-+++ b/tennessine/chromium_src/chrome/browser/ui/android/strings/android_chrome_ext_strings.grdp
-@@ -3,6 +3,9 @@
-  Use of this source code is governed by a GPLv2 only-style license that can be
-  found in the LICENSE file. -->
- <grit-part>
-+  <message name="IDS_TOOLBAR_ITEMS_TITLE" desc="Title of the setting and screen that order and hide the toolbar items">
-+    Toolbar layout
-+  </message>
-   <message name="IDS_FIREFOX_SYNC_TITLE" desc="Title of the Firefox Sync settings screen and its entry in Settings">
-     Firefox Sync
-   </message>

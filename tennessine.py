@@ -2,17 +2,14 @@
 """tennessine's commands. Stdlib only, Python 3.10.
 
 apply [--stop]       prepares the Chromium tree in the current directory:
-                     1. dubna/src/ (Firefox Sync, no saved history: shared with desktop),
-                        then src/, copied over the tree.
-                     2. Vanadium's patches, straight from the vanadium submodule, renamed to
-                        tennessine, minus patches/vanadium-drops.txt.
-                     3. patches/series: paths from the repo root, so dubna/ patches come
-                        from that submodule. A series entry from a GPL-3.0 source fails:
-                        Vanadium's patches are GPL-2.0-only (see LICENSING below).
-                     4. dubna's Polish translations of its strings.
+                     1. dubna/src/ (Firefox Sync, no saved history, containers: shared with
+                        desktop), then src/, copied over the tree.
+                     2. patches/series: paths from the repo root, so helium/ and dubna/
+                        patches come from their submodules.
+                     3. dubna's Polish translations of its strings.
                      --stop stops at the first failure, for refresh.
 check [WORKDIR] [--stop]
-                     apply on a Chromium checkout at Vanadium's version, zero fuzz. The
+                     apply on a Chromium checkout at Helium's version, zero fuzz. The
                      checkout (default work/chromium/src) is shallow, one tag per version,
                      and reused; fix a failed patch in place there and refresh it.
 refresh PATCH [FILE...]
@@ -23,9 +20,8 @@ refresh PATCH [FILE...]
                      place: read every hunk patch reports with fuzz, fix the tree, then take
                      the fix with FILE: rewrites FILE's part of PATCH from the tree's git
                      diff (only when no other patch edits FILE).
-upstream             lists newer upstream tags (vanadium, titanium), a newer uBlock Origin
-                     release than the installer's pin, and dubna commits; exits 1 when
-                     there is one.
+upstream             lists newer upstream tags (helium), a newer uBlock Origin release than
+                     the installer's pin, and dubna commits; exits 1 when there is one.
 build [x64] [--release]
                      arm64 APK in a rootless Ubuntu container on a scratch copy in
                      work/build (tools/container-build.sh), signed with the key in
@@ -46,40 +42,28 @@ test [APK]           the emulator tests, tools/*_test.py, one after another on t
                      when any test fails.
 version-code         prints the versionCode a build of the checkout's commit has.
 
-LICENSING: Vanadium's patches are GPL-2.0-only and allow no GPL-3.0 code in the same
-program, so nothing GPL-3.0 is built in: not Helium's or Cromite's patches. dubna is used
-under its GPL-2.0 option. uBlock Origin (GPL-3.0, Helium's build) is a separate program
-that the browser downloads and installs on first run (src/chrome/browser/ublock_installer).
+LICENSING: GPL-3.0 (LICENSE). Chromium (BSD) with Helium's core patches (GPL-3.0; the
+ungoogled-chromium and inox ones BSD, the Bromite one GPL-3.0), our own code (GPL-2.0-or-later
+or BSD-style, as each file says) and dubna (GPL-2.0 or GPL-3.0, used under GPL-3.0). No
+Vanadium or Titanium code is left.
+uBlock Origin (GPL-3.0, Helium's build) is a separate program that the browser downloads and
+installs on first run (src/chrome/browser/ublock_installer).
 """
-import fnmatch, hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import hashlib, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-VERSION_RE = r'\d+(?:\.\d+){3}'
 
 
 def run(*args, **kw):
     return subprocess.run(args, check=True, **kw)
 
 
-def vanadium_version():
-    """Chromium's version, from the Vanadium tag the submodule is on (158.0.8127.107.0 is
-    Chromium 158.0.8127.107). Vanadium's args.gn no longer names it. A checkout that lacks the
-    tag fetches the tags once."""
-    describe = ['git', '-C', str(ROOT / 'vanadium'), 'describe', '--tags', '--exact-match']
-    found = subprocess.run(describe, capture_output=True, text=True)
-    if found.returncode:
-        run('git', '-C', str(ROOT / 'vanadium'), 'fetch', '-q', '--tags', 'origin')
-        found = subprocess.run(describe, capture_output=True, text=True, check=True)
-    return re.match(VERSION_RE, found.stdout)[0]
+def chromium_version():
+    """Chromium's version, from the pinned helium submodule's chromium_version.txt."""
+    return (ROOT / 'helium/chromium_version.txt').read_text().strip()
 
 
-# Series sources whose code is GPL-3.0, which Vanadium's GPL-2.0-only license excludes.
-GPL3_SOURCES = ('helium/', 'patches/cromite/')
-# Vanadium's files whose text users read: grit's messages and their translations, and Android's
-# string resources (the launcher label is one). In them the name is lowercase, as everywhere
-# else; code keeps Tennessine, for identifiers.
-STRING_FILES = re.compile(r'diff --git a/\S+(\.grdp?|\.xtb|/values[^/]*/[^/\s]+\.xml) ')
 # The uBlock Origin build the installer downloads: its pin is in this file.
 UBLOCK_INSTALLER = ROOT / 'src/chrome/browser/ublock_installer/ublock_installer.cc'
 
@@ -98,26 +82,9 @@ def apply(stop=False):
     for top in (ROOT / 'dubna/src', ROOT / 'src'):
         shutil.copytree(top, tree, dirs_exist_ok=True, copy_function=copy_if_changed)
 
-    drops = [line.split('\t')[0] for line in (ROOT / 'patches/vanadium-drops.txt').read_text()
-             .splitlines() if line and not line.startswith('#')]
-    vanadium = sorted((ROOT / 'vanadium/patches').glob('*.patch'))
-    for glob in drops:
-        if not any(fnmatch.fnmatch(p.name, glob) for p in vanadium):
-            print(f'WARN  no Vanadium patch matches drop {glob}')
-    rename = (('VANADIUM', 'TENNESSINE'), ('Vanadium', 'Tennessine'), ('vanadium', 'tennessine'))
     patches = []
-    for p in vanadium:
-        if not any(fnmatch.fnmatch(p.name, glob) for glob in drops):
-            text = ''.join(s.replace('Vanadium', 'tennessine') if STRING_FILES.match(s) else s
-                           for s in re.split(r'(?m)^(?=diff --git )', p.read_text()))
-            for old, new in rename:
-                text = text.replace(old, new)
-            patches.append((f'vanadium/{p.name}', text))
     for line in (ROOT / 'patches/series').read_text().splitlines():
         if line and not line.startswith('#'):
-            if line.startswith(GPL3_SOURCES):
-                sys.exit(f'tennessine: {line} is GPL-3.0 code, which Vanadium\'s GPL-2.0-only '
-                         'license excludes (LICENSING in tennessine.py)')
             patches.append((line, (ROOT / line).read_text()))
 
     failed = False
@@ -142,7 +109,7 @@ def apply(stop=False):
 
 
 def check(workdir, stop):
-    version = vanadium_version()
+    version = chromium_version()
     src = Path(workdir or ROOT / 'work/chromium') / 'src'
     src.mkdir(parents=True, exist_ok=True)
     git = lambda *args, **kw: subprocess.run(['git', '-C', str(src), *args], **kw)
@@ -155,6 +122,24 @@ def check(workdir, stop):
             check=True)
     git('checkout', '-q', '-f', f'refs/tags/{version}', check=True)
     git('clean', '-qfd', check=True)
+    # Helium's search patches touch third_party/search_engines_data/resources (a DEPS subrepo).
+    deps_text = (src / 'DEPS').read_text()
+    m = re.search(
+        r"'src/third_party/search_engines_data/resources':\s*"
+        r"Var\('chromium_git'\)\s*\+\s*'([^']+)'\s*\+\s*'@'\s*\+\s*'([0-9a-f]+)'",
+        deps_text,
+    )
+    if m:
+        se_dir = src / 'third_party/search_engines_data/resources'
+        se_dir.mkdir(parents=True, exist_ok=True)
+        se_git = lambda *args, **kw: subprocess.run(['git', '-C', str(se_dir), *args], **kw)
+        if not (se_dir / '.git').is_dir():
+            se_git('init', '-q', check=True)
+            se_git('remote', 'add', 'origin', f'https://chromium.googlesource.com{m[1]}', check=True)
+        if se_git('cat-file', '-e', f'{m[2]}^{{commit}}', capture_output=True).returncode:
+            se_git('fetch', '-q', '--depth=1', 'origin', m[2], check=True)
+        se_git('checkout', '-q', '-f', m[2], check=True)
+        se_git('clean', '-qfd', check=True)
     os.chdir(src)
     code = apply(stop)
     milestone = (ROOT / 'dubna/milestone.txt').read_text().strip()
@@ -218,14 +203,13 @@ def upstream():
                         capture_output=True, text=True).stdout.strip()
     key = lambda tag: [int(n) if n.isdigit() else n for n in re.split(r'(\d+)', tag)]
     new = 0
-    for m in ('vanadium', 'titanium'):
-        tags = re.findall(r'refs/tags/(\S+)', remote('--tags', '--refs', url(m)))
-        want = max(tags, key=key)
-        have = subprocess.run(['git', '-C', str(ROOT / m), 'describe', '--tags', '--exact-match'],
-                              capture_output=True, text=True).stdout.strip() or '?'
-        if have != want:
-            print(f'{m}: {have} -> {want}')
-            new = 1
+    tags = re.findall(r'refs/tags/(\d+(?:\.\d+)+)', remote('--tags', '--refs', url('helium')))
+    want = max(tags, key=key)
+    have = subprocess.run(['git', '-C', str(ROOT / 'helium'), 'describe', '--tags', '--exact-match'],
+                          capture_output=True, text=True).stdout.strip() or '?'
+    if have != want:
+        print(f'helium: {have} -> {want}')
+        new = 1
     pin = re.search(r'kVersion\[\] = "([^"]+)"', UBLOCK_INSTALLER.read_text())[1]
     tags = re.findall(r'refs/tags/(\S+)', remote('--tags', '--refs',
                                                   'https://github.com/imputnet/uBlock.git'))
@@ -265,8 +249,9 @@ def build_image(build_dir):
 # What preparing the tree reads besides src/ and dubna/src/: the Chromium version, the patches,
 # their translations, the gclient config and hooks, and the scripts that run them. Taking in too
 # much costs only a needless prepare.
-PREP_INPUTS = ('vanadium', 'patches', 'dubna/patches', 'dubna/l10n', 'dubna/tools/translate.py',
-               'res', 'post-sync.sh', 'common.sh', '.gclient', 'tennessine.py', 'tools')
+PREP_INPUTS = ('helium/chromium_version.txt', 'helium/patches', 'helium/utils', 'patches',
+               'dubna/patches', 'dubna/l10n', 'dubna/tools/translate.py', 'res', 'post-sync.sh',
+               '.gclient', 'tennessine.py', 'tools')
 SOURCES = ('dubna/src', 'src')
 
 
@@ -282,18 +267,17 @@ def digest(path):
 
 
 def patched_paths():
-    """The tree paths that Vanadium's patches and ours change."""
+    """The tree paths that patches/series changes."""
     series = [ROOT / line for line in (ROOT / 'patches/series').read_text().splitlines()
               if line and not line.startswith('#')]
-    return {m for p in [*(ROOT / 'vanadium/patches').glob('*.patch'), *series]
-            for m in re.findall(r'^\+\+\+ b/(\S+)', p.read_text(), re.M)}
+    return {m for p in series for m in re.findall(r'^\+\+\+ b/(\S+)', p.read_text(), re.M)}
 
 
 def build_inputs():
     """(prep, src): the hash of what preparing the tree reads, and {tree path: (source, hash)}
     of our new files, dubna's then ours, as apply copies them. A new file that a patch also
     changes counts as a prep input: copying it alone would drop the patch's change."""
-    prep = hashlib.sha256(vanadium_version().encode())
+    prep = hashlib.sha256(chromium_version().encode())
     for top in PREP_INPUTS:
         for path in files_under(top):
             prep.update(str(path.relative_to(ROOT)).encode() + b'\0' + path.read_bytes())
@@ -353,7 +337,7 @@ def build(mode, release):
                          '-w', '/build/tennessine', '-e', f'MODE={mode}',
                          '-e', f'PREPARE={"1" if prepare else ""}',
                          '-e', f'RELEASE={"1" if release else ""}',
-                         '-e', f'VERSION={vanadium_version()}',
+                         '-e', f'VERSION={chromium_version()}',
                          '-e', f'VERSION_CODE={version_code()}',
                          # A job per CPU of the machine: the system limits the containers'
                          # CPUs by the time of day, and a build that starts under the

@@ -1,0 +1,64 @@
+# The omnibox of a phone: Chromium's desktop Android omnibox (is_desktop_android) shows fewer
+# suggestions, groups and sorts them as desktop does, and leaves out the clipboard and most visited
+# providers. Our own change: these files take Chromium's phone branches.
+--- a/components/omnibox/browser/autocomplete_classifier.cc
++++ b/components/omnibox/browser/autocomplete_classifier.cc
+@@ -69,7 +69,7 @@
+            ? AutocompleteProvider::Type::kRecentlyClosedTabs
+            : AutocompleteProvider::Type::kNone) |
+       AutocompleteProvider::Type::kContextualSearch |
+-#elif !BUILDFLAG(IS_DESKTOP_ANDROID)
++#else  // tennessine: the phone omnibox's providers on desktop Android too.
+       AutocompleteProvider::Type::kClipboard |
+       AutocompleteProvider::Type::kMostVisitedSites |
+ #endif
+--- a/components/omnibox/browser/autocomplete_controller.cc
++++ b/components/omnibox/browser/autocomplete_controller.cc
+@@ -126,9 +126,8 @@
+ using ProviderType = AutocompleteProvider::Type;
+ using OEP = metrics::OmniboxEventProto;
+ 
+-constexpr bool kIsDesktop =
+-    !(BUILDFLAG(IS_IOS) ||
+-      (BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_DESKTOP_ANDROID)));
++// tennessine: a phone browser built as desktop Android; its omnibox is the phone one.
++constexpr bool kIsDesktop = !(BUILDFLAG(IS_IOS) || BUILDFLAG(IS_ANDROID));
+ constexpr bool is_android = !!BUILDFLAG(IS_ANDROID);
+ 
+ void RecordMlScoreCoverage(size_t matches_with_non_null_scores,
+--- a/components/omnibox/browser/autocomplete_match.cc
++++ b/components/omnibox/browser/autocomplete_match.cc
+@@ -67,7 +67,8 @@
+ #endif
+ 
+ constexpr bool kIsAndroid = BUILDFLAG(IS_ANDROID);
+-constexpr bool kIsDesktopAndroid = BUILDFLAG(IS_DESKTOP_ANDROID);
++// tennessine: a phone browser built as desktop Android; its omnibox is the phone one.
++constexpr bool kIsDesktopAndroid = false;
+ constexpr bool kIsDesktop =
+     (!BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)) || kIsDesktopAndroid;
+ 
+--- a/components/omnibox/browser/autocomplete_result.cc
++++ b/components/omnibox/browser/autocomplete_result.cc
+@@ -79,7 +79,8 @@
+ namespace {
+ 
+ constexpr bool is_android_any = !!BUILDFLAG(IS_ANDROID);
+-constexpr bool is_android_desktop = !!BUILDFLAG(IS_DESKTOP_ANDROID);
++// tennessine: a phone browser built as desktop Android; its omnibox is the phone one.
++constexpr bool is_android_desktop = false;
+ constexpr bool is_android_mobile = is_android_any && !is_android_desktop;
+ constexpr bool is_ios = !!BUILDFLAG(IS_IOS);
+ constexpr bool is_desktop = !(is_android_mobile || is_ios);
+--- a/components/omnibox/browser/zero_suggest_verbatim_match_provider.cc
++++ b/components/omnibox/browser/zero_suggest_verbatim_match_provider.cc
+@@ -28,7 +28,8 @@
+ 
+ namespace {
+ constexpr bool is_android = !!BUILDFLAG(IS_ANDROID);
+-constexpr bool is_desktop_android = !!BUILDFLAG(IS_DESKTOP_ANDROID);
++// tennessine: a phone browser built as desktop Android; its omnibox is the phone one.
++constexpr bool is_desktop_android = false;
+ 
+ // Returns whether specific context is eligible for a verbatim match.
+ // Offers verbatim match for:

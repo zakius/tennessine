@@ -2,14 +2,15 @@ chrome_public_manifest_package = "io.github.zakius.tennessine"
 is_desktop_android = true
 target_os = "android"
 target_cpu = "arm64"
-# Android 12: LocationRequest.Builder, which Vanadium's coarse location requests use.
-# Native code stays on Chromium's API 29: at 31 its OpenSL ES audio fails on deprecations.
+# Android 12 minimum SDK; native code stays on API 29 where Chromium's audio stack builds cleanly.
 default_min_sdk_version = 31
 android_ndk_api_level = 29
 is_component_build = false
 is_debug = false
 is_official_build = true
 symbol_level = 1
+blink_symbol_level = 0
+v8_symbol_level = 0
 disable_fieldtrial_testing_config = true
 ffmpeg_branding = "Chrome"
 proprietary_codecs = true
@@ -19,12 +20,13 @@ enable_openxr = false
 enable_cardboard = false
 enable_remoting = false
 enable_reporting = false
+use_official_google_api_keys = false
+use_unofficial_version_number = false
 google_api_key = "x"
 google_default_client_id = "x"
 google_default_client_secret = "x"
 
 use_siso = true
-use_login_database_as_backend = true
 build_contextual_search = false
 dcheck_always_on = false
 enable_iterator_debugging = false
@@ -37,6 +39,4 @@ enable_av1_decoder = true
 enable_dav1d_decoder = true
 include_both_v8_snapshots = false
 include_both_v8_snapshots_android_secondary_abi = false
-v8_enable_drumbrake = true
-v8_drumbrake_bounds_checks = true 
 generate_linker_map = true

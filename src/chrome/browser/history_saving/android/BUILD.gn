@@ -3,7 +3,7 @@
 # found in the LICENSE file.
 
 # Privacy: the switches of oganesson's no-saved-history. Joins chrome_java
-# through Vanadium's chrome_java_ext_deps.gni (tennessine/history-saving-settings.patch).
+# through tennessine_java.gni (tennessine/history-saving-settings.patch).
 
 import("//build/config/android/rules.gni")
 

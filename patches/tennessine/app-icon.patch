@@ -6,7 +6,7 @@
 # window" starts ChromeTabbedActivity itself, not an alias.
 --- a/chrome/android/java/AndroidManifest.xml
 +++ b/chrome/android/java/AndroidManifest.xml
-@@ -688,18 +688,34 @@
+@@ -692,18 +692,34 @@ by a child template that "extends" this file.
              <intent-filter>
                  <action android:name="android.intent.action.MAIN" />
                  <category android:name="android.intent.category.DEFAULT" />
@@ -46,21 +46,21 @@
              android:exported="false"
 --- a/chrome/android/java/res/xml/main_preferences.xml
 +++ b/chrome/android/java/res/xml/main_preferences.xml
-@@ -51,6 +51,11 @@
+@@ -50,6 +50,11 @@ found in the LICENSE file.
+         android:key="toolbar_items"
          android:order="7"
          android:title="@string/toolbar_items_title"/>
-     <org.chromium.components.browser_ui.settings.ChromeBasePreference
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
 +        android:fragment="org.chromium.chrome.browser.app_icon.AppIconSettings"
 +        android:key="app_icon"
 +        android:order="7"
 +        android:title="@string/app_icon_title"/>
-+    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
          android:fragment="org.chromium.chrome.browser.privacy.settings.PrivacySettings"
          android:key="privacy"
-         android:order="8"
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ActivityUtils.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ActivityUtils.java
-@@ -76,9 +76,7 @@
+@@ -76,9 +76,7 @@ public final class ActivityUtils {
              return;
          }
          if (component.getClassName() != null
@@ -73,7 +73,7 @@
              intent.setClass(appContext, ChromeTabbedActivity.class);
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
-@@ -451,12 +451,30 @@
+@@ -453,12 +453,30 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
      // Name of the ChromeTabbedActivity alias that handles MAIN intents.
      public static final String MAIN_LAUNCHER_ACTIVITY_NAME = "com.google.android.apps.chrome.Main";
  
@@ -107,7 +107,7 @@
  
 --- a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiInstanceManagerApi31.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiInstanceManagerApi31.java
-@@ -641,7 +641,6 @@
+@@ -643,7 +643,6 @@ class MultiInstanceManagerApi31 extends MultiInstanceManagerImpl
                  (ActivityManager)
                          ContextUtils.getApplicationContext()
                                  .getSystemService(Context.ACTIVITY_SERVICE);
@@ -115,7 +115,7 @@
          if (activityManager != null) {
              sState =
                      MultiInstanceState.maybeCreate(
-@@ -650,7 +649,8 @@
+@@ -652,7 +651,8 @@ class MultiInstanceManagerApi31 extends MultiInstanceManagerImpl
                                      TextUtils.equals(
                                                      activityName,
                                                      ChromeTabbedActivity.class.getName())
@@ -127,7 +127,7 @@
          ApplicationStatus.registerStateListenerForActivity(this, mActivity);
 --- a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java
-@@ -711,7 +711,7 @@
+@@ -724,7 +724,7 @@ public class MultiWindowUtils implements ActivityStateListener {
          // Contrary to the documentation taskInfo.baseActivity for the .LauncherMain
          // activity alias is the alias itself, and not the implementation. Filed b/66729258;
          // for now translate the alias manually.
@@ -136,25 +136,21 @@
              baseActivity = ChromeTabbedActivity.class.getName();
          }
          return baseActivity;
---- a/tennessine/chromium_src/chrome/android/chrome_java_ext_deps.gni
-+++ b/tennessine/chromium_src/chrome/android/chrome_java_ext_deps.gni
-@@ -7,6 +7,7 @@
- # Three lines of code for minimizing conflicts in rebasing changes
- chrome_java_ext_full_path_deps = [
-   "//chrome/browser/firefox_sync/android:java",
-+  "//chrome/browser/app_icon/android:java",
-   "//chrome/browser/history_saving/android:java",
+--- a/chrome/android/tennessine_java.gni
++++ b/chrome/android/tennessine_java.gni
+@@ -18,4 +18,5 @@ tennessine_java_deps = [
    "//chrome/browser/crash_log/android:java",
-   "//chrome/browser/toolbar_items/android:java",
---- a/tennessine/chromium_src/chrome/browser/ui/android/strings/android_chrome_ext_strings.grdp
-+++ b/tennessine/chromium_src/chrome/browser/ui/android/strings/android_chrome_ext_strings.grdp
-@@ -3,6 +3,9 @@
-  Use of this source code is governed by a GPLv2 only-style license that can be
-  found in the LICENSE file. -->
- <grit-part>
+   "//chrome/browser/address_bar_layout/android:java",
+   "//chrome/browser/history_saving/android:java",
++  "//chrome/browser/app_icon/android:java",
+ ]
+--- a/chrome/browser/ui/android/strings/tennessine_strings.grdp
++++ b/chrome/browser/ui/android/strings/tennessine_strings.grdp
+@@ -41,4 +41,7 @@
+   <message name="IDS_CONTAINERS_CURRENT" desc="Spoken by screen readers on the tab switcher button when the current tab is in a container. The placeholder is the container's name.">
+     In container <ph name="CONTAINER">%1$s<ex>Work</ex></ph>
+   </message>
 +  <message name="IDS_APP_ICON_TITLE" desc="Title of the setting and screen that choose the browser's icon in the launcher">
 +    App icon
 +  </message>
-   <message name="IDS_CRASH_LOG_TITLE" desc="Title of the setting and screen that show the stack trace of the browser's last crash">
-     Last crash
-   </message>
+ </grit-part>

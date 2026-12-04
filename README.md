@@ -1,6 +1,6 @@
 # tennessine
 
-tennessine is Chromium for Android, built on [Vanadium](https://github.com/GrapheneOS/Vanadium) with [Titanium](https://github.com/jqssun/android-titanium-browser)'s extension support. It adds a configurable toolbar, uBlock Origin (installed on first run), Chrome extensions, Firefox-compatible Sync, tab containers, and switches that stop saving history. Its desktop sibling is [oganesson](https://github.com/zakius/oganesson), and the code the two share is in [dubna](https://github.com/zakius/dubna).
+tennessine is Chromium for Android with [Helium](https://github.com/imputnet/helium)'s cross-platform core and Chromium's desktop extension support, fitted to phones. It adds a configurable toolbar, uBlock Origin (installed on first run), Chrome extensions, Firefox-compatible Sync, tab containers, and switches that stop saving history. Its desktop sibling is [oganesson](https://github.com/zakius/oganesson), and the code the two share is in [dubna](https://github.com/zakius/dubna).
 
 > **Highly volatile.** This is a personal project. Features change or disappear without notice, some may misbehave, updates can break things, and development may stop at any moment. Use it knowing that.
 
@@ -8,7 +8,7 @@ tennessine is Chromium for Android, built on [Vanadium](https://github.com/Graph
 
 tennessine is meant to be complete for the way the maintainer uses it. It does not try to do everything. Vivaldi tries to do too much, and some of its features never work well.
 
-Where an extension does the job well, the job stays with the extension. Content blocking is uBlock Origin, the state of the art, in the build Helium maintains, which the browser downloads and installs on first run. Other Chrome extensions run thanks to Titanium. The browser builds natively only what an extension can't do:
+Where an extension does the job well, the job stays with the extension. Content blocking is uBlock Origin, the state of the art, in the build Helium maintains, which the browser downloads and installs on first run. Other Chrome extensions run on the extension support Chromium builds for desktop Android, with their buttons and popups fitted to a phone (`patches/tennessine/extensions-phone.patch`). The browser builds natively only what an extension can't do:
 
 - A toolbar laid out as you like, and a layout that follows the address bar: put it at the bottom, and the menu, suggestions and tab switcher run up from it, for one-handed use.
 - Page zoom that follows Android's font size.
@@ -48,10 +48,9 @@ After the store installs the app for the first time, it installs updates in the 
 
 | Path | What |
 |---|---|
-| `vanadium/` | Submodule at a Vanadium tag, which sets the Chromium version. Its patches apply as they are, renamed to tennessine, minus `patches/vanadium-drops.txt`. |
-| `titanium/` | Submodule at the Titanium tag that `patches/titanium/` matches. Titanium makes its changes with `sed` in `patch.sh`. Ours are those changes as patches, so a change that no longer applies fails loudly. |
+| `helium/` | Submodule at a Helium tag, which sets the Chromium version (`helium/chromium_version.txt`). `patches/series` applies its cross-platform core: de-Googling, Manifest V2, search engines and uBlock Origin's CNAME uncloaking. Its desktop UI and settings stay out. |
 | `dubna/` | Submodule: [dubna](https://github.com/zakius/dubna), what tennessine shares with oganesson. That is Firefox-compatible Sync (C++, strings, translations, Rust library), no saved history, tab containers, and the update policy that keeps both browsers on one Chromium milestone. The Android side of it is here: `src/chrome/browser/firefox_sync/platform/` (dubna's `firefox_sync_platform.h`) and `android/` (the settings screen), and `src/chrome/browser/containers/platform/` and `android/` for containers. |
-| `patches/series` | Everything applied after Vanadium, in order. Paths are relative to the repo root. |
+| `patches/series` | Every patch, Helium's, dubna's and ours, in order. Paths are relative to the repo root. |
 | `src/` | New files copied over the tree, after `dubna/src/`. |
 | `tennessine.py` | Every command: `apply`, `check`, `refresh`, `upstream`, `build`, `test`, `publish`. Run it without arguments for help. |
 
@@ -65,9 +64,9 @@ After the store installs the app for the first time, it installs updates in the 
 ./tennessine.py build --release   # the arm64 APK compressed with Zopfli, as the release workflow builds it
 ```
 
-The APKs go to `work/build/tennessine/chromium/src/out/release/`. `tools/xpi_install_test.py` installs a test add-on from a downloaded `.xpi` on the emulator, with the x86_64 APK installed there, and `tools/amo_user_agent_test.py` checks that addons.mozilla.org gets Firefox for Android's user agent there, with "Desktop site" off and on. `tools/page_width_test.py` checks that a page's width is a whole number of CSS pixels there at a font scale other than 1.0, so it never falls between a site's breakpoints. `tools/app_links_test.py` checks that a script's push or link click in a new window of an installed web app stays in the app, after a touch scroll too, and that a tap on a link out of its scope opens the default browser. `./tennessine.py test` installs the x86_64 APK on the emulator (AVD `tennessine`, started when no device is attached and stopped again) and runs these tests one after another. It exits 1 when any fails. `common.sh` and `post-sync.sh` come from Titanium and run inside the container.
+The APKs go to `work/build/tennessine/chromium/src/out/release/`. `tools/xpi_install_test.py` installs a test add-on from a downloaded `.xpi` on the emulator, with the x86_64 APK installed there, and `tools/amo_user_agent_test.py` checks that addons.mozilla.org gets Firefox for Android's user agent there, with "Desktop site" off and on. `tools/page_width_test.py` checks that a page's width is a whole number of CSS pixels there at a font scale other than 1.0, so it never falls between a site's breakpoints. `tools/app_links_test.py` checks that a script's push or link click in a new window of an installed web app stays in the app, after a touch scroll too, and that a tap on a link out of its scope opens the default browser. `./tennessine.py test` installs the x86_64 APK on the emulator (AVD `tennessine`, started when no device is attached and stopped again) and runs these tests one after another. It exits 1 when any fails. `post-sync.sh` runs inside the container after gclient sync: the app icon, the `v8-version.h` change below, and `tools/name_substitution.py`, which makes the strings say tennessine where Chromium's say Chrome or Chromium (Helium's name substitution, which keeps the translations).
 
-Builds stay incremental, in one tree for both APKs (`work/build`), moved forward to each new Chromium: arm64 compiles in `out/Default`, x86_64 in `out/x64`. The tree is prepared again only when something preparing reads has changed (`build_inputs` in `tennessine.py`, recorded in `work/build/prepared.json`); a change to `src/` alone is copied into the tree. gclient syncs again only when the Chromium version, `DEPS` or Vanadium's subproject patches change. Preparing the tree again gives each file whose content is what its last build compiled its old time back (`tools/keep_mtimes.py`), so a patch edit recompiles only what it changes. Within a milestone the arm64 build keeps the PGO profile of the milestone's first build (`pinned_pgo_profile` in `tools/container-build.sh`, a copy in `out/pgo`): Chromium ships a new profile with each release, and every compile reads it. `post-sync.sh` takes `v8-version.h` out of `v8.h`, so a new V8 patch level recompiles only the few files that read it. The build log has the time each step starts.
+Builds stay incremental, in one tree for both APKs (`work/build`), moved forward to each new Chromium: arm64 compiles in `out/Default`, x86_64 in `out/x64`. The tree is prepared again only when something preparing reads has changed (`build_inputs` in `tennessine.py`, recorded in `work/build/prepared.json`); a change to `src/` alone is copied into the tree. gclient syncs again only when the Chromium version, `DEPS` or `.gclient` change. Preparing the tree again gives each file whose content is what its last build compiled its old time back (`tools/keep_mtimes.py`), so a patch edit recompiles only what it changes. Within a milestone the arm64 build keeps the PGO profile of the milestone's first build (`pinned_pgo_profile` in `tools/container-build.sh`, a copy in `out/pgo`): Chromium ships a new profile with each release, and every compile reads it. `post-sync.sh` takes `v8-version.h` out of `v8.h`, so a new V8 patch level recompiles only the few files that read it. The build log has the time each step starts.
 
 Each build's versionCode is 10^9 plus the minutes from 2026-01-01 to its commit's time (`version_code` in `tennessine.py`). Each commit's APK therefore updates the last one, and the release of a commit already built for development compiles nothing again.
 
@@ -75,22 +74,17 @@ Each build's versionCode is 10^9 plus the minutes from 2026-01-01 to its commit'
 
 `./tennessine.py upstream` lists what is new upstream. It prints nothing when every submodule is current. dubna's [update policy](https://github.com/zakius/dubna#update-policy) says when to update: a new release in the milestone at once, a new milestone only when oganesson's upstream has it too, and a fix for an exploit in the wild at once.
 
-1. Move Vanadium to the new tag. Vanadium tags follow Chromium stable.
+1. Move Helium to the new tag. Helium's tags follow Chromium stable, and oganesson moves to the same one. Read what changed in the patches `patches/series` takes from it.
    ```sh
-   git -C vanadium fetch --tags && git -C vanadium checkout <tag>
+   git -C helium fetch --tags && git -C helium checkout <tag>
    ```
-2. Compare Titanium's `patch.sh` with the new version and port what is new into `patches/titanium/`. Then check out the new version.
-   ```sh
-   git -C titanium fetch --tags && git -C titanium diff HEAD v<version> -- patch.sh
-   git -C titanium checkout v<version>
-   ```
-3. Run `./tennessine.py check`. It applies everything to a shallow checkout of the new version in `work/chromium/src` and lists what fails. After the first fetch, this takes about 30 seconds.
-4. For each failure, run `./tennessine.py check --stop`, then refresh the patch from `work/chromium/src`:
+2. Run `./tennessine.py check`. It applies everything to a shallow checkout of the new version in `work/chromium/src` and lists what fails. After the first fetch, this takes about 30 seconds.
+3. For each failure, run `./tennessine.py check --stop`, then refresh the patch from `work/chromium/src`:
    ```sh
    ../../../tennessine.py refresh ../../../<patch>
    ```
    Read every hunk it reports with fuzz, because fuzz can put a hunk inside the wrong `#if` or in the middle of an expression. Fix those hunks in the tree and take the fix into the patch with `../../../tennessine.py refresh <patch> <file>`.
-5. Run `./tennessine.py build`, install the APK, and commit.
+4. Run `./tennessine.py build`, install the APK, and commit.
 
 To take shared fixes (Firefox-compatible Sync, no saved history), run `git -C dubna pull`, then `./tennessine.py check`.
 
@@ -108,6 +102,6 @@ A merge to main only merges. To release, push a tag whose name starts with `rele
 
 ## License
 
-tennessine's own code is GPL-2.0-or-later. Vanadium's patches are GPL-2.0-only, and GrapheneOS's license notes rule out combining them with GPL-3.0 code, so the APK is GPL-2.0 (`LICENSE`) and contains no GPL-3.0 code: dubna is used under its GPL-2.0 option, Titanium's changes are GPL-2.0, and Chromium and ungoogled-chromium are BSD-licensed. Helium's and Cromite's patches are GPL-3.0, so none are built in; the list-mode tab switcher and the full URL are our own implementations.
+tennessine is GPL-3.0 (`LICENSE`). Its own code carries a GPL-2.0-or-later or Chromium's BSD-style header, dubna is GPL-2.0 or GPL-3.0 at your option and is used under GPL-3.0, Helium's patches and the Bromite one it carries are GPL-3.0, and Chromium and ungoogled-chromium are BSD-licensed. No GPL-2.0-only code is built in: none of Vanadium's or Titanium's. The list-mode tab switcher and the full URL are Cromite's ideas in our own code.
 
-uBlock Origin (GPL-3.0) is a separate program: the browser downloads Helium's build from [imputnet/uBlock](https://github.com/imputnet/uBlock) on first run, checks it against a pinned SHA-256, and installs it as an extension (`src/chrome/browser/ublock_installer/`). `./tennessine.py upstream` reports a newer release; the pin is in that folder. Its CNAME uncloaking uses our own DNS API (`patches/tennessine/dns-api.patch`), written for tennessine in place of Helium's.
+uBlock Origin (GPL-3.0) is a separate program: the browser downloads Helium's build from [imputnet/uBlock](https://github.com/imputnet/uBlock) on first run, checks it against a pinned SHA-256, and installs it as an extension (`src/chrome/browser/ublock_installer/`). `./tennessine.py upstream` reports a newer release; the pin is in that folder. Its CNAME uncloaking uses Helium's DNS API (`helium/patches/helium/core/ublock-dns-uncloaking.patch`), fitted to an installed uBO by `patches/tennessine/ublock-dns-compat.patch`.

@@ -1,5 +1,5 @@
-# The puzzle button, which titanium/ext-pin hides once unpinned, also shows while no
-# extension is pinned: unpinning uBlock Origin too left the extensions out of reach.
+# The puzzle button, which Chromium hides once unpinned, also shows while no extension is
+# pinned: unpinning uBlock Origin too left the extensions out of reach.
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionsToolbarCoordinatorImpl.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionsToolbarCoordinatorImpl.java
 @@ -95,6 +95,15 @@

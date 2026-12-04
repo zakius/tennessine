@@ -1,0 +1,37 @@
+# Helium's restore-google renames Google's prepopulated engine to break_stuff_google. Android's
+# locale search engine loader, which desktop doesn't build, still names it google.
+--- a/chrome/browser/android/locale/locale_template_url_loader.cc
++++ b/chrome/browser/android/locale/locale_template_url_loader.cc
+@@ -74,12 +74,12 @@
+         template_url_service_->GetTemplateURLForKeyword(data_url->keyword());
+     bool exists = matching_url != nullptr;
+     if (!exists &&
+-        data_url->prepopulate_id == TemplateURLPrepopulateData::google.id) {
++        data_url->prepopulate_id == TemplateURLPrepopulateData::break_stuff_google.id) {
+       auto existing_urls = template_url_service_->GetTemplateURLs();
+ 
+       for (TemplateURL* existing_url : existing_urls) {
+         if (existing_url->prepopulate_id() ==
+-            TemplateURLPrepopulateData::google.id) {
++            TemplateURLPrepopulateData::break_stuff_google.id) {
+           matching_url = existing_url;
+           exists = true;
+           break;
+@@ -130,7 +130,7 @@
+   const TemplateURL* current_dsp =
+       template_url_service_->GetDefaultSearchProvider();
+   if (!current_dsp ||
+-      current_dsp->prepopulate_id() != TemplateURLPrepopulateData::google.id) {
++      current_dsp->prepopulate_id() != TemplateURLPrepopulateData::break_stuff_google.id) {
+     return;
+   }
+ 
+@@ -159,7 +159,7 @@
+ 
+   TemplateURL* turl =
+       FindURLByPrepopulateID(template_url_service_->GetTemplateURLs(),
+-                             TemplateURLPrepopulateData::google.id);
++                             TemplateURLPrepopulateData::break_stuff_google.id);
+   if (turl) {
+     template_url_service_->SetUserSelectedDefaultSearchProvider(turl);
+   }

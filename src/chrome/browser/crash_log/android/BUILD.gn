@@ -3,7 +3,7 @@
 # found in the LICENSE file.
 
 # Saves the last uncaught Java exception and shows it in Settings → Last
-# crash. Joins chrome_java through Vanadium's chrome_java_ext_deps.gni
+# crash. Joins chrome_java through tennessine_java.gni
 # (tennessine/crash-log.patch, which also installs the handler).
 
 import("//build/config/android/rules.gni")

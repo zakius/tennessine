@@ -1,0 +1,121 @@
+# Android without Google's account, feed and fonts. Our own minimal version of what Vanadium did:
+# - no first run (Google's terms, sign-in and metrics pages);
+# - Settings without Google sign-in, "You and Google" or Google services: Firefox Sync heads it;
+# - no "Sign in to Chrome" promos (Autofill settings, new tab page, bookmarks, history);
+# - no Google account button in the toolbar;
+# - no Discover feed under the new tab page, and its tips about Chrome's features off by default;
+# - no Google Sans from Play Services' font provider at startup.
+--- a/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
+@@ -34,6 +34,8 @@ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.flags.ChromeSwitches;
+ import org.chromium.chrome.browser.locale.LocaleManager;
+ import org.chromium.chrome.browser.partnercustomizations.PartnerBrowserCustomizations;
++import org.chromium.chrome.browser.preferences.ChromePreferenceKeys;
++import org.chromium.chrome.browser.preferences.ChromeSharedPreferences;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.profiles.ProfileProvider;
+ import org.chromium.chrome.browser.search_engines.SearchEnginePromoType;
+@@ -255,6 +257,10 @@ public abstract class FirstRunFlowSequencer {
+             // Promo pages are removed, so there is nothing else to show in FRE.
+             return false;
+         }
++        // tennessine: no first run: its pages are Google's terms, sign-in and metrics.
++        ChromeSharedPreferences.getInstance()
++                .writeBoolean(ChromePreferenceKeys.FIRST_RUN_FLOW_COMPLETE, true);
++        if ((true)) return false;
+         if (FirstRunStatus.isFirstRunSkippedByPolicy() && (isCct || preferLightweightFre)) {
+             // Domain policies may have caused CCTs to skip the FRE. While this needs to be figured
+             // out at runtime for each app restart, it should apply to all CCTs for the duration of
+--- a/chrome/android/java/src/org/chromium/chrome/browser/fonts/FontPreloader.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/fonts/FontPreloader.java
+@@ -62,6 +62,9 @@ public class FontPreloader {
+      */
+     public void load(Context context) {
+         mThreadChecker.assertOnValidThread();
++        // tennessine: Google Sans comes from Play Services' font provider; the system font
++        // serves instead.
++        if ((true)) return;
+         if (!mInitialized) {
+             mInitialized = true;
+             context = context.getApplicationContext();
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+@@ -596,11 +596,10 @@ public class MainSettings extends ChromeBaseSettingsFragment
+             promoCardPreference.updatePreferences();
+         }
+ 
+-        if (shouldShowSignInPref(getProfile())) {
+-            addPreferenceIfAbsent(PREF_SIGN_IN);
+-        } else {
+-            removePreferenceIfPresent(PREF_SIGN_IN);
+-        }
++        // tennessine: no Google account or Google services; Firefox Sync heads Settings.
++        removePreferenceIfPresent(PREF_ACCOUNT_AND_GOOGLE_SERVICES_SECTION);
++        removePreferenceIfPresent(PREF_SIGN_IN);
++        removePreferenceIfPresent(PREF_GOOGLE_SERVICES);
+ 
+         updateSearchEnginePreference();
+         updateAutofillPreferences();
+--- a/chrome/browser/feed/android/java/src/org/chromium/chrome/browser/feed/FeedFeatures.java
++++ b/chrome/browser/feed/android/java/src/org/chromium/chrome/browser/feed/FeedFeatures.java
+@@ -26,6 +26,8 @@ public final class FeedFeatures {
+      *     enterprise policy, or by flag. The value returned should not be cached as it may change.
+      */
+     public static boolean isFeedEnabled(Profile profile) {
++        // tennessine: no Discover feed, Google's article suggestions under the new tab page.
++        if ((true)) return false;
+         return !DeviceInfo.isDesktop()
+                 && FeedServiceBridge.isEnabled()
+                 && isFeedEnabledByDse(profile);
+--- a/chrome/browser/magic_stack/android/java/src/org/chromium/chrome/browser/magic_stack/HomeModulesConfigManager.java
++++ b/chrome/browser/magic_stack/android/java/src/org/chromium/chrome/browser/magic_stack/HomeModulesConfigManager.java
+@@ -86,7 +86,10 @@ public class HomeModulesConfigManager {
+      * @param moduleType {@link ModuleType} needed to be notified to the listeners.
+      */
+     public boolean getPrefModuleTypeEnabled(@ModuleType int moduleType) {
+-        return mSharedPreferencesManager.readBoolean(getSettingsPreferenceKey(moduleType), true);
++        // tennessine: the new tab page's tips about Chrome's features are off until turned on.
++        return mSharedPreferencesManager.readBoolean(
++                getSettingsPreferenceKey(moduleType),
++                !HomeModulesUtils.belongsToEducationalTipModule(moduleType));
+     }
+ 
+     /**
+--- a/components/feed/core/shared_prefs/pref_names.cc
++++ b/components/feed/core/shared_prefs/pref_names.cc
+@@ -24,8 +24,9 @@ const char kArticlesListVisible[] = "ntp_snippets.list_visible";
+ const char kEnableSnippetsByDse[] = "ntp_snippets_by_dse.enable";
+ 
+ void RegisterFeedSharedProfilePrefs(PrefRegistrySimple* registry) {
+-  registry->RegisterBooleanPref(kEnableSnippets, true);
+-  registry->RegisterBooleanPref(kArticlesListVisible, true);
++  // tennessine: no feed (FeedFeatures.java).
++  registry->RegisterBooleanPref(kEnableSnippets, false);
++  registry->RegisterBooleanPref(kArticlesListVisible, false);
+   registry->RegisterBooleanPref(kEnableSnippetsByDse, true);
+ }
+ 
+--- a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/signin_promo/SigninPromoMediator.java
++++ b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/signin_promo/SigninPromoMediator.java
+@@ -155,6 +155,8 @@
+     }
+ 
+     boolean canShowPromo() {
++        // tennessine: no Google sign-in, so no promos for it.
++        if ((true)) return false;
+         if (!mProfileDataCache.getAccounts().isFulfilled()
+                 || !mSigninManager.didAccountsFetchSucceed()) {
+             // If accounts are not available in ProfileDataCache yet, then don't shown the
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java
+@@ -253,7 +253,8 @@
+     }
+ 
+     void updateButtonVisibility(boolean shouldShowOnPage) {
+-        mShouldShowOnPage = shouldShowOnPage;
++        // tennessine: no Google sign-in, so no account button in the toolbar.
++        mShouldShowOnPage = false;
+ 
+         // INFLATE_BUTTON is true as long as the button should exist on the current page.
+         mModel.set(SigninButtonProperties.SHOULD_SHOW_ON_PAGE, mShouldShowOnPage);
