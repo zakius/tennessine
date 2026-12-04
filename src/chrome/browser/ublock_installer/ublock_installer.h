@@ -30,8 +30,10 @@ namespace ublock_installer {
 // than with the browser, as Helium's component is. Once extensions are ready, a missing or older copy is replaced by the pinned release: the zip is
 // downloaded, checked against its SHA-256, unpacked and installed silently, as
 // the extension updater installs an update, so no developer mode is needed.
-// Its key gives it the ID Helium's built-in copy had, so earlier settings stay. A failed attempt
-// (offline, say) is tried again at the next start; a copy the user removed
+// Its key gives it the ID Helium's built-in copy had, so earlier settings stay. A failed download is
+// tried again three times, 30 s apart: at a cold start, Android can keep a new
+// process off the network for a moment. After that (offline, say), it's tried
+// again at the next start; a copy the user removed
 // stays removed.
 class UBlockInstaller : public KeyedService {
  public:
@@ -47,6 +49,7 @@ class UBlockInstaller : public KeyedService {
 
   const raw_ptr<Profile> profile_;
   std::unique_ptr<network::SimpleURLLoader> loader_;
+  int failed_downloads_ = 0;
   base::WeakPtrFactory<UBlockInstaller> weak_factory_{this};
 };
 
