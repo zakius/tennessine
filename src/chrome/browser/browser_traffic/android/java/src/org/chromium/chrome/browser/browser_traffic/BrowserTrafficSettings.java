@@ -178,7 +178,8 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
         automatic.setTitle("Download automatically");
         automatic.setSummary(
                 row == BrowserTrafficBridge.DRM
-                        ? "Off: only when a page plays protected media."
+                        ? "On: once a page has asked for protected media, kept ready for the"
+                                + " next. Off: only when a page plays it."
                         : "Off: only when you ask.");
         automatic.setOnPreferenceChangeListener(
                 (pref, value) -> {

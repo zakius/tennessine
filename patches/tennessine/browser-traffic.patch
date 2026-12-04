@@ -1,8 +1,9 @@
 # Browser traffic on Android (dubna's browser-traffic.patch wires what both browsers share). Settings >
 # Privacy and security > Browser traffic is BrowserTrafficSettings.java, on a JNI bridge
 # (src/chrome/browser/browser_traffic/android). Helium's helpers follow its server and rows. The rows
-# only Android has: DRM is MediaDrm provisioning, which asks Google's server, so pre-provisioning at
-# startup waits for an Automatic row and otherwise runs when a page needs it; Content-blocker lists
+# only Android has: DRM is MediaDrm provisioning, which asks Google's server. A page that plays
+# protected media provisions as it needs to; pre-provisioning at startup waits for an Automatic row
+# that a page needed once (dubna's browser_traffic::FetchesAutomatically); Content-blocker lists
 # reach uBlock Origin through its managed storage (src/extensions/browser/api/storage), and the
 # installer reloads uBO when the row changes.
 --- a/components/helium_services/helium_services_helpers.cc
@@ -70,9 +71,9 @@
    if (is_provisioning_)
      return;
  
-+  // tennessine: browser traffic's DRM row. Provisioning asks Google's server;
-+  // set to download on request, it waits until a page needs an origin ID
-+  // (GetOriginId()).
++  // tennessine: browser traffic's DRM row. Provisioning asks Google's server:
++  // until a page needed DRM once, and set to download on request, it waits
++  // until a page needs an origin ID (GetOriginId()).
 +  const PrefService* local_state = browser_traffic::GetLocalState();
 +  if (!local_state || !browser_traffic::FetchesAutomatically(
 +                          *local_state, browser_traffic::Row::kDrm)) {
