@@ -6,7 +6,8 @@
 # - chrome://extensions laid out for a phone's width;
 # - the Chrome Web Store as a desktop site, so its install buttons show, and MV2 items offered;
 # - browserAction and pageAction for MV2 extensions;
-# - extensions' processes as important as a visible page's, so Android keeps them;
+# - extensions' processes as important as a visible page's, so Android keeps them
+#   (process_map.cc);
 # - only the desktop Android features a phone wants (chrome_browser_field_trials.cc), among them
 #   every tab's WebContents at startup, which extensions' tab code needs.
 # Our own code, written for tennessine.
@@ -23,38 +24,39 @@
                                                          mTabModelSelector,
 --- a/chrome/browser/chrome_browser_field_trials.cc
 +++ b/chrome/browser/chrome_browser_field_trials.cc
-@@ -128,7 +128,24 @@ void ChromeBrowserFieldTrials::RegisterFeatureOverrides(
+@@ -128,7 +128,9 @@ void ChromeBrowserFieldTrials::RegisterFeatureOverrides(
    variations::FeatureOverrides feature_overrides(*feature_list);
  
  #if BUILDFLAG(IS_ANDROID)
 -#if BUILDFLAG(IS_DESKTOP_ANDROID)
-+  // tennessine: a phone browser built as desktop Android, for its extensions. Desktop Android's
-+  // overrides below would also give phones a ChromeOS user agent, no tab grid and no swipe back,
-+  // so they stay off; only these desktop features are on.
-+  feature_overrides.EnableFeature(chrome::android::kSubmenusInAppMenu);
-+  feature_overrides.EnableFeature(kAndroidMediaPicker);
-+  feature_overrides.EnableFeature(features::kUserMediaScreenCapturing);
-+  feature_overrides.EnableFeature(
-+      media::kAndroidEnableBackgroundMediaCapturing);
-+  feature_overrides.EnableFeature(
-+      download::features::kEnableDownloadSaveAsContextMenu);
-+  // Extensions' new tab and other chrome:// page overrides.
-+  feature_overrides.EnableFeature(chrome::android::kChromeNativeUrlOverriding);
-+  // Extensions' tab code needs every tab's WebContents, restored tabs' too.
-+  feature_overrides.EnableFeature(chrome::android::kLoadAllTabsAtStartup);
-+  // Extensions' Safety Check: an extension from outside the Chrome Web Store, uBlock Origin's
-+  // installer or addons.mozilla.org, is not a reason to offer removing it.
-+  feature_overrides.DisableFeature(features::kSafetyHubExtensionsOffStoreTrigger);
-+#if 0  // tennessine: desktop Android's overrides, see above.
++  // tennessine: these are for desktop Android's large screens, and would give a phone a
++  // ChromeOS user agent, no tab grid and no swipe back. A phone takes the ones it wants below.
++#if 0
    // Nota bene: Anything here is expected to be short-lived, unless deemed too
    // risky to launch to non-desktop platforms. New features being added here
    // should be the exception, and not the norm. Instead, you should place the
-@@ -380,7 +397,7 @@ void ChromeBrowserFieldTrials::RegisterFeatureOverrides(
+@@ -380,7 +382,23 @@ void ChromeBrowserFieldTrials::RegisterFeatureOverrides(
    // LFF devices.
    feature_overrides.EnableFeature(features::kAndroidDevToolsFrontend);
  
 -#endif  // BUILDFLAG(IS_DESKTOP_ANDROID)
-+#endif  // 0, tennessine
++#endif  // 0
++
++  // tennessine: from desktop Android's overrides above, what a phone wants too. Extensions get
++  // pages that replace chrome:// ones (the new tab page), and every tab's WebContents from the
++  // start, restored tabs' too, which their tab code needs.
++  feature_overrides.EnableFeature(chrome::android::kChromeNativeUrlOverriding);
++  feature_overrides.EnableFeature(chrome::android::kLoadAllTabsAtStartup);
++  // Pages can share the screen, a tab or a window, also while the browser is in the background.
++  feature_overrides.EnableFeature(kAndroidMediaPicker);
++  feature_overrides.EnableFeature(features::kUserMediaScreenCapturing);
++  feature_overrides.EnableFeature(media::kAndroidEnableBackgroundMediaCapturing);
++  // "Save as" in the context menu, and submenus in the app menu.
++  feature_overrides.EnableFeature(download::features::kEnableDownloadSaveAsContextMenu);
++  feature_overrides.EnableFeature(chrome::android::kSubmenusInAppMenu);
++  // An extension from outside the Chrome Web Store, uBlock Origin's installer or
++  // addons.mozilla.org, is no reason for Safety Check to offer removing it.
++  feature_overrides.DisableFeature(features::kSafetyHubExtensionsOffStoreTrigger);
    // Desktop-first features which are past incubation should either end up here,
    // or to a finch trial that enables it for all form factors.
  #endif  // BUILDFLAG(IS_ANDROID)
@@ -152,18 +154,21 @@
  
  // Must come after all headers that specialize FromJniType() / ToJniType().
  #include "chrome/browser/ui/android/extensions/jni_headers/ExtensionActionPopupContents_jni.h"
-@@ -153,6 +154,11 @@ void ExtensionActionPopupContents::LoadInitialPage() {
+@@ -153,7 +154,13 @@ void ExtensionActionPopupContents::LoadInitialPage() {
  
  void ExtensionActionPopupContents::SetUpNewMainFrame(
      RenderFrameHost* render_frame_host) {
-+  // tennessine: on a phone the popup fills the window (ExtensionActionPopup.java), so the page
-+  // takes the view's size instead of its own.
-+  if (ui::GetDeviceFormFactor() == ui::DEVICE_FORM_FACTOR_PHONE) {
-+    return;
+-  render_frame_host->GetView()->EnableAutoResize(kMinSize, kMaxSize);
++  // tennessine: a phone's popup covers the window (ExtensionActionPopup.java), and its page
++  // takes the window's size. A larger screen's popup takes its page's size.
++  const bool covers_window =
++      ui::GetDeviceFormFactor() == ui::DEVICE_FORM_FACTOR_PHONE;
++  if (!covers_window) {
++    render_frame_host->GetView()->EnableAutoResize(kMinSize, kMaxSize);
 +  }
-   render_frame_host->GetView()->EnableAutoResize(kMinSize, kMaxSize);
  }
  
+ void ExtensionActionPopupContents::HandleCloseExtensionHost(
 --- a/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
 +++ b/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
 @@ -67,6 +67,14 @@ found in the LICENSE file.
@@ -181,40 +186,22 @@
          <ViewStub
              android:id="@+id/signin_button_stub"
              android:layout="@layout/signin_button_view"
---- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionListCoordinator.java
-+++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionListCoordinator.java
-@@ -227,6 +227,11 @@ public class ExtensionActionListCoordinator implements Destroyable {
-     }
- 
-     public class RecyclerViewDelegate {
-+        /** tennessine: anchors a popup whose button has no room in the toolbar. */
-+        public View getContainerView() {
-+            return mContainer;
-+        }
-+
-         /**
-          * Retrieves the view representing the button for a specific extension action.
-          *
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionListMediator.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionListMediator.java
-@@ -712,12 +712,10 @@ class ExtensionActionListMediator implements Destroyable {
+@@ -712,7 +712,11 @@ class ExtensionActionListMediator implements Destroyable {
  
          ListMenuButton buttonView =
                  (ListMenuButton) mRecyclerViewDelegate.getButtonViewForId(actionId);
 -        if (buttonView == null) {
--            contents.destroy();
--            mActionState = new ActionState.Idle();
--            undoPopout();
--            return;
--        }
-+        // tennessine: on a phone the toolbar often has no room to pop the action out; the popup
-+        // then opens from the extensions' buttons instead of not at all.
-+        View anchorView =
-+                buttonView != null ? buttonView : mRecyclerViewDelegate.getContainerView();
- 
-         Activity activity = mWindowAndroid.getActivity().get();
-         if (activity == null) {
-@@ -730,13 +728,15 @@ class ExtensionActionListMediator implements Destroyable {
++        View anchorView = buttonView;
++        if (anchorView == null) {
++            anchorView = findExtensionsContainer();
++        }
++        if (anchorView == null) {
+             contents.destroy();
+             mActionState = new ActionState.Idle();
+             undoPopout();
+@@ -730,13 +734,15 @@ class ExtensionActionListMediator implements Destroyable {
          // the "pressed" look while loading the action popup too. For context menu {@link
          // ListMenuButton} already handles this, but not for popup where we show the window
          // ourselves.
@@ -232,6 +219,23 @@
                          actionId,
                          contents,
                          mContextMenuPopulatorFactory,
+@@ -748,6 +754,16 @@ class ExtensionActionListMediator implements Destroyable {
+         mActionState = new ActionState.PopupActive(popup, actionId);
+     }
+ 
++    /**
++     * tennessine: a phone's toolbar often has no room to show an action's own button, so its popup
++     * opens from the extensions' buttons (extensions_toolbar_container in toolbar_phone.xml).
++     */
++    private @Nullable View findExtensionsContainer() {
++        Activity activity = mWindowAndroid.getActivity().get();
++        if (activity == null) return null;
++        return activity.findViewById(R.id.extensions_toolbar_container);
++    }
++
+     private void closePopup() {
+         if (mActionState instanceof ActionState.PopupPending pendingState) {
+             // Handle cancellation of a pending popup.
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionPopup.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionPopup.java
 @@ -33,11 +33,14 @@ import org.chromium.components.thinwebview.internal.ThinWebViewContextMenuItemDe
@@ -329,24 +333,37 @@
  
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
-@@ -1707,6 +1707,17 @@ public class ToolbarPhone extends ToolbarLayout
+@@ -1707,6 +1707,9 @@ public class ToolbarPhone extends ToolbarLayout
              canvas.restore();
          }
  
-+        // tennessine: the extensions' buttons.
-+        View extensions = findViewById(R.id.extensions_toolbar_container);
-+        if (extensions != null
-+                && extensions.getVisibility() != View.GONE
-+                && extensions.getWidth() != 0) {
-+            canvas.save();
-+            ViewUtils.translateCanvasToView(mToolbarButtonsContainer, extensions, canvas);
-+            extensions.draw(canvas);
-+            canvas.restore();
-+        }
++        // tennessine: the extensions' buttons (toolbar_phone.xml).
++        drawEndButton(canvas, findViewById(R.id.extensions_toolbar_container));
 +
          // Draw the signin button if visible.
          if (mSigninButtonCoordinator != null && mSigninButtonCoordinator.isVisible()) {
              View signinButtonView = mSigninButtonCoordinator.getViewForDrawing();
+@@ -1850,6 +1853,20 @@ public class ToolbarPhone extends ToolbarLayout
+         return new Rect(left, top, right, bottom);
+     }
+ 
++    /**
++     * tennessine: draws one of the end buttons while the toolbar draws itself, if it is laid out
++     * and shown. The canvas is translated to the end buttons' container.
++     */
++    private void drawEndButton(Canvas canvas, @Nullable View button) {
++        if (button == null || button.getVisibility() == View.GONE || button.getWidth() == 0) {
++            return;
++        }
++        canvas.save();
++        ViewUtils.translateCanvasToView(mToolbarButtonsContainer, button, canvas);
++        button.draw(canvas);
++        canvas.restore();
++    }
++
+     private boolean drawLocationBar(Canvas canvas, long drawingTime) {
+         TraceEvent.begin("ToolbarPhone.drawLocationBar");
+         boolean clipped = false;
 --- a/chrome/common/extensions/api/api_sources.gni
 +++ b/chrome/common/extensions/api/api_sources.gni
 @@ -60,6 +60,11 @@ if (enable_guest_view) {
@@ -373,46 +390,6 @@
    if (is_chromeos) {
      uncompiled_sources_ += [
        "chromeos_info_private.json",
---- a/content/public/android/java/src/org/chromium/content/browser/ChildProcessLauncherHelperImpl.java
-+++ b/content/public/android/java/src/org/chromium/content/browser/ChildProcessLauncherHelperImpl.java
-@@ -348,6 +348,11 @@ public final class ChildProcessLauncherHelperImpl {
-     // The initial value is calculated from whether the process is sandboxed and is a spare
-     // renderer.
-     private @ChildProcessImportance int mEffectiveImportance;
-+
-+    // tennessine: an extension's process (chrome's --extension-process) stays as important as a
-+    // visible page's, so Android doesn't kill uBlock Origin and the other extensions' background
-+    // pages while their browser is in use.
-+    private boolean mIsExtensionProcess;
-     private boolean mVisible;
- 
-     private boolean mDroppedStrongBingingDueToBackgrounding;
-@@ -736,6 +741,7 @@ public final class ChildProcessLauncherHelperImpl {
-         mProcessType =
-                 ContentSwitchUtils.getSwitchValue(commandLine, ContentSwitches.SWITCH_PROCESS_TYPE);
-         mIsSpareRenderer = isSpareRenderer;
-+        mIsExtensionProcess = Arrays.asList(commandLine).contains("--extension-process");
- 
-         if (sandboxed) {
-             mRanking = sSandboxedChildConnectionRanking;
-@@ -765,6 +771,9 @@ public final class ChildProcessLauncherHelperImpl {
-         } else {
-             mEffectiveImportance = ChildProcessImportance.IMPORTANT;
-         }
-+        if (mIsExtensionProcess) {
-+            mEffectiveImportance = ChildProcessImportance.IMPORTANT;
-+        }
- 
-         if (!ApplicationStatus.isInitialized()) return;
-         if (sWindowFocusListener == null
-@@ -922,6 +931,7 @@ public final class ChildProcessLauncherHelperImpl {
- 
-         if ((shouldUseMainFrameVisibility && isVisibleMainFrame)
-                 || importance == ChildProcessImportance.IMPORTANT
-+                || mIsExtensionProcess
-                 || hasMediaStream
-                 || hasImmersiveXrSession) {
-             newEffectiveImportance = ChildProcessImportance.IMPORTANT;
 --- a/extensions/browser/api/webstore_private/webstore_private_api.cc
 +++ b/extensions/browser/api/webstore_private/webstore_private_api.cc
 @@ -1619,7 +1619,9 @@ ExtensionFunction::ResponseAction
@@ -426,3 +403,72 @@
  }
  
  #if !BUILDFLAG(IS_ANDROID)
+--- a/extensions/browser/process_map.cc
++++ b/extensions/browser/process_map.cc
+@@ -9,7 +9,9 @@
+ #include <tuple>
+ 
+ #include "base/containers/map_util.h"
++#include "base/no_destructor.h"
+ #include "base/types/optional_util.h"
++#include "build/build_config.h"
+ #include "components/guest_view/buildflags/buildflags.h"
+ #include "content/public/browser/child_process_security_policy.h"
+ #include "content/public/browser/render_process_host.h"
+@@ -25,6 +27,11 @@
+ #include "extensions/common/mojom/context_type.mojom.h"
+ #include "pdf/buildflags.h"
+ 
++#if BUILDFLAG(IS_ANDROID)
++#include "content/public/browser/android/child_process_importance.h"
++#include "content/public/browser/render_process_host_priority_client.h"
++#endif
++
+ #if BUILDFLAG(ENABLE_GUEST_VIEW)
+ #include "extensions/browser/guest_view/web_view/web_view_renderer_state.h"
+ #endif
+@@ -68,6 +75,25 @@ bool IsWebViewProcessForExtension(content::ChildProcessId process_id,
+ #endif
+ }
+ 
++#if BUILDFLAG(IS_ANDROID)
++// tennessine: Android ends a renderer of low importance first when it needs
++// memory, and an extension's renderer shows no page to raise it, so uBlock
++// Origin and the other extensions went first. Each extension's renderer counts
++// as important as a visible page's while it lives.
++class KeepsExtensionsRunning : public content::RenderProcessHostPriorityClient {
++ public:
++  Priority GetPriority() override {
++    Priority priority;
++    priority.is_hidden = true;
++    priority.frame_depth = 0;
++    priority.intersects_viewport = false;
++    priority.is_discarding = false;
++    priority.importance = content::ChildProcessImportance::IMPORTANT;
++    return priority;
++  }
++};
++#endif
++
+ }  // namespace
+ 
+ // ProcessMap
+@@ -87,7 +113,17 @@ ProcessMap* ProcessMap::Get(content::BrowserContext* browser_context) {
+ 
+ bool ProcessMap::Insert(const ExtensionId& extension_id,
+                         content::ChildProcessId process_id) {
+-  return items_.emplace(process_id, extension_id).second;
++  bool inserted = items_.emplace(process_id, extension_id).second;
++#if BUILDFLAG(IS_ANDROID)
++  // The host keeps the client until it goes, which also ends its place here.
++  content::RenderProcessHost* host =
++      content::RenderProcessHost::FromID(process_id);
++  if (inserted && host) {
++    static base::NoDestructor<KeepsExtensionsRunning> keeps_running;
++    host->AddPriorityClient(keeps_running.get());
++  }
++#endif
++  return inserted;
+ }
+ 
+ int ProcessMap::Remove(content::ChildProcessId process_id) {

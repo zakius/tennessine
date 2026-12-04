@@ -141,17 +141,7 @@
              canvas.save();
              ViewUtils.translateCanvasToView(
                      mToolbarButtonsContainer,
-@@ -1711,7 +1728,8 @@ public class ToolbarPhone extends ToolbarLayout
-         View extensions = findViewById(R.id.extensions_toolbar_container);
-         if (extensions != null
-                 && extensions.getVisibility() != View.GONE
--                && extensions.getWidth() != 0) {
-+                && extensions.getWidth() != 0
-+                && extensions.getParent() == mToolbarButtonsContainer) {
-             canvas.save();
-             ViewUtils.translateCanvasToView(mToolbarButtonsContainer, extensions, canvas);
-             extensions.draw(canvas);
-@@ -1734,14 +1752,21 @@ public class ToolbarPhone extends ToolbarLayout
+@@ -1726,14 +1743,21 @@ public class ToolbarPhone extends ToolbarLayout
                  getTabSwitcherButtonCoordinator();
          if (tabSwitcherButtonCoordinator != null
                  && tabSwitcherButtonCoordinator.isVisible()
@@ -175,7 +165,16 @@
              menuButtonCoordinator.drawTabSwitcherAnimationOverlay(
                      mToolbarButtonsContainer, canvas, rgbAlpha);
          }
-@@ -2155,6 +2180,55 @@ public class ToolbarPhone extends ToolbarLayout
+@@ -1861,6 +1885,8 @@ public class ToolbarPhone extends ToolbarLayout
+         if (button == null || button.getVisibility() == View.GONE || button.getWidth() == 0) {
+             return;
+         }
++        // An item the toolbar order moved out of the end buttons draws with its new parent.
++        if (button.getParent() != mToolbarButtonsContainer) return;
+         canvas.save();
+         ViewUtils.translateCanvasToView(mToolbarButtonsContainer, button, canvas);
+         button.draw(canvas);
+@@ -2161,6 +2187,55 @@ public class ToolbarPhone extends ToolbarLayout
          }
      }
  
@@ -231,7 +230,7 @@
      private boolean shouldShowBackButtonOutside() {
          return mIsToolbarUiRefactorEnabled
                  && !ToolbarVariationUtils.shouldBackButtonBeInOmnibox()
-@@ -2781,6 +2855,7 @@ public class ToolbarPhone extends ToolbarLayout
+@@ -2787,6 +2862,7 @@ public class ToolbarPhone extends ToolbarLayout
              homeBtnVis = toolbarBtnsVis;
          }
          mToolbarButtonsContainer.setVisibility(toolbarBtnsVis);
