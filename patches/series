@@ -149,3 +149,5 @@ patches/tennessine/branding.patch
 patches/tennessine/browser-traffic.patch
 # Settings > Site settings > Autoplay, for dubna's Autoplay setting.
 patches/tennessine/autoplay-settings.patch
+# Video with sound keeps playing in the background, as audio alone does.
+patches/tennessine/background-playback.patch
