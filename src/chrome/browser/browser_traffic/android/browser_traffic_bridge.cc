@@ -18,6 +18,8 @@
 #include "base/time/time.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/browser_traffic/browser_traffic_monitor.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ublock/ublock_service.h"
 #include "components/browser_traffic/browser_traffic.h"
 #include "components/prefs/pref_service.h"
 #include "url/gurl.h"
@@ -136,6 +138,12 @@ static void JNI_BrowserTrafficBridge_UpdateCertificatesNow(
     JNIEnv* env,
     base::OnceCallback<void(bool)> callback) {
   UpdateComponentsNow(Row::kCertificates, std::move(callback));
+}
+
+static void JNI_BrowserTrafficBridge_UpdateContentBlockerListsNow(
+    JNIEnv* env,
+    Profile* profile) {
+  ublock::RequestListsUpdate(profile);
 }
 
 static int64_t JNI_BrowserTrafficBridge_GetCertificatesUpdated(JNIEnv* env) {

@@ -10,6 +10,7 @@ import org.jni_zero.NativeMethods;
 
 import org.chromium.base.Callback;
 import org.chromium.build.annotations.NullMarked;
+import org.chromium.chrome.browser.profiles.Profile;
 
 /**
  * dubna's browser traffic (components/browser_traffic) for Settings > Browser traffic: the rows'
@@ -73,6 +74,12 @@ public final class BrowserTrafficBridge {
         /** Whether every certificate component's update check succeeded. */
         void updateCertificatesNow(
                 @JniType("base::OnceCallback<void(bool)>") Callback<Boolean> callback);
+
+        /**
+         * uBlock Origin updates its filter lists now, the way the content-blocker row routes them,
+         * whatever its Download setting: for Settings, and for onboarding to offer under Shut in.
+         */
+        void updateContentBlockerListsNow(@JniType("Profile*") Profile profile);
 
         /** Milliseconds since the epoch, 0 for never. */
         long getCertificatesUpdated();

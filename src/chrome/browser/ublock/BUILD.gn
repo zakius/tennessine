@@ -1,28 +1,24 @@
 # Copyright 2026 The tennessine Authors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-# Installs uBlock Origin (Helium's build) on first run: see ublock_installer.h.
-# patches/tennessine/ublock-installer.patch makes the browser depend on it.
-source_set("ublock_installer") {
+# What tennessine adds around the uBlock Origin that Helium's patches build in:
+# see ublock_service.h. patches/tennessine/ublock-built-in.patch makes the
+# browser depend on it.
+source_set("ublock") {
   sources = [
-    "ublock_installer.cc",
-    "ublock_installer.h",
+    "ublock_service.cc",
+    "ublock_service.h",
   ]
   deps = [
     "//base",
     "//chrome/browser/profiles:profile",
     "//components/browser_traffic",
+    "//components/helium_services",
     "//components/keyed_service/core",
     "//components/pref_registry",
     "//components/prefs",
-    "//content/public/browser",
-    "//crypto",
     "//extensions/browser",
     "//extensions/browser/api/storage",
     "//extensions/common",
-    "//net",
-    "//services/network/public/cpp",
-    "//third_party/zlib/google:zip",
-    "//url",
   ]
 }

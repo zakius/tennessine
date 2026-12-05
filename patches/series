@@ -46,12 +46,23 @@ patches/tennessine/google-traffic-android.patch
 # Extensions: the puzzle button stays while no extension is pinned.
 patches/tennessine/extensions-menu-button-when-nothing-pinned.patch
 
-# uBlock Origin: Helium's uBO build, a separate program the browser installs on first run.
-patches/tennessine/ublock-installer.patch
-# Its CNAME uncloaking: Helium's DNS API, shared with oganesson. The compat patch fits it to a
-# uBO that the installer installs, where Helium bundles it as a component.
+# uBlock Origin built in as a component, as Helium builds it (third_party/ublock, which
+# tennessine.py unpacks from helium/deps.ini), with its CNAME uncloaking (Helium's DNS API,
+# shared with oganesson), in Helium's order. Component extensions get their messages and
+# managed storage schema from the resource bundle.
+helium/patches/helium/core/add-component-l10n-support.patch
+helium/patches/helium/core/add-component-managed-schema-support.patch
+helium/patches/helium/core/ublock-setup-sources.patch
+helium/patches/helium/core/ublock-install-as-component.patch
+helium/patches/helium/core/ublock-reconfigure-defaults.patch
 helium/patches/helium/core/ublock-dns-uncloaking.patch
-patches/tennessine/ublock-dns-compat.patch
+# chrome://extensions lists it, so it can be turned off.
+helium/patches/helium/ui/ublock-show-in-settings.patch
+# Ours around it (src/chrome/browser/ublock): it reloads when browser traffic's row changes, and
+# it can be removed, as the downloaded copy could, and stays removed.
+patches/tennessine/ublock-built-in.patch
+# Its filter lists as browser traffic routes them, and "Update filter lists now".
+patches/tennessine/ublock-lists.patch
 
 # Our strings in their own .grd, from dubna; src/chrome/app/oganesson_strings.grdp lists its parts.
 dubna/patches/own-strings.patch

@@ -72,6 +72,7 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
     private ChromeSwitchPreference mHealthCheck;
     private ChromeBasePreference mTest;
     private @Nullable ChromeBasePreference mUpdateCertificates;
+    private @Nullable ChromeBasePreference mUpdateLists;
     private String mUpdateStatus = "";
 
     @Override
@@ -219,6 +220,21 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
             category.addPreference(update);
             mUpdateCertificates = update;
         }
+        if (row == BrowserTrafficBridge.CONTENT_BLOCKER) {
+            ChromeBasePreference update = new ChromeBasePreference(context);
+            update.setTitle("Update filter lists now");
+            update.setSummary("uBlock Origin updates them in the background.");
+            update.setOnPreferenceClickListener(
+                    pref -> {
+                        BrowserTrafficBridgeJni.get().updateContentBlockerListsNow(getProfile());
+                        update.setSummary(
+                                "Updating. uBlock Origin's dashboard shows when each list last"
+                                        + " updated.");
+                        return true;
+                    });
+            category.addPreference(update);
+            mUpdateLists = update;
+        }
         mRows.add(new RowPreferences(row, automatic, proxied));
     }
 
@@ -245,6 +261,10 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
                                 ? "Idle until a server is set."
                                 : "Off: direct " + rowSource(row.mRow) + ".");
             }
+        }
+        if (mUpdateLists != null) {
+            mUpdateLists.setEnabled(
+                    !BrowserTrafficBridgeJni.get().isIdle(BrowserTrafficBridge.CONTENT_BLOCKER));
         }
         if (mUpdateCertificates != null) {
             long updated = BrowserTrafficBridgeJni.get().getCertificatesUpdated();

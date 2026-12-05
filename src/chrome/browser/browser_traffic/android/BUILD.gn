@@ -12,6 +12,8 @@ source_set("android") {
     "//chrome/android:chrome_jni_headers",
     "//chrome/browser:browser_process",
     "//chrome/browser/browser_traffic",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ublock",
     "//components/prefs",
     "//url",
   ]

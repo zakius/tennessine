@@ -20,8 +20,8 @@ refresh PATCH [FILE...]
                      place: read every hunk patch reports with fuzz, fix the tree, then take
                      the fix with FILE: rewrites FILE's part of PATCH from the tree's git
                      diff (only when no other patch edits FILE).
-upstream             lists newer upstream tags (helium), a newer uBlock Origin release than
-                     the installer's pin, and dubna commits; exits 1 when there is one.
+upstream             lists newer upstream tags (helium) and dubna commits; exits 1 when there
+                     is one. Helium's tag pins uBlock Origin too (helium/deps.ini).
 build [x64] [--release]
                      arm64 APK in a rootless Ubuntu container on a scratch copy in
                      work/build (tools/container-build.sh), signed with the key in
@@ -46,10 +46,11 @@ LICENSING: GPL-3.0 (LICENSE). Chromium (BSD) with Helium's core patches (GPL-3.0
 ungoogled-chromium and inox ones BSD, the Bromite one GPL-3.0), our own code (GPL-2.0-or-later
 or BSD-style, as each file says) and dubna (GPL-2.0 or GPL-3.0, used under GPL-3.0). No
 Vanadium or Titanium code is left.
-uBlock Origin (GPL-3.0, Helium's build) is a separate program that the browser downloads and
-installs on first run (src/chrome/browser/ublock_installer).
+uBlock Origin (GPL-3.0, Helium's build, pinned in helium/deps.ini) is built in as a component,
+as Helium builds it in; apply unpacks it into third_party/ublock.
 """
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import configparser, hashlib, json, os, re, shutil, subprocess, sys, tempfile, urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -64,8 +65,9 @@ def chromium_version():
     return (ROOT / 'helium/chromium_version.txt').read_text().strip()
 
 
-# The uBlock Origin build the installer downloads: its pin is in this file.
-UBLOCK_INSTALLER = ROOT / 'src/chrome/browser/ublock_installer/ublock_installer.cc'
+# The downloads of Helium's deps.ini that our patches build: uBlock Origin, which Helium's
+# ublock-setup-sources builds in as a component.
+HELIUM_DEPS = ('ublock_origin',)
 
 
 def copy_if_changed(src, dst):
@@ -77,10 +79,39 @@ def copy_if_changed(src, dst):
     return dst
 
 
+def unpack_helium_deps(tree):
+    """Unpacks HELIUM_DEPS into the tree as Helium's build does, each download checked against
+    deps.ini's SHA-256 and kept in work/downloads."""
+    ini = configparser.ConfigParser()
+    ini.read(ROOT / 'helium/deps.ini')
+    for name in HELIUM_DEPS:
+        dep = ini[name]
+        zip_path = ROOT / 'work/downloads' / dep['download_filename']
+        if not zip_path.is_file() or digest(zip_path) != dep['sha256']:
+            zip_path.parent.mkdir(parents=True, exist_ok=True)
+            part = zip_path.with_name(zip_path.name + '.part')
+            urllib.request.urlretrieve(dep['url'], part)
+            if digest(part) != dep['sha256']:
+                sys.exit(f'tennessine: {dep["url"]} does not match its SHA-256 in helium/deps.ini')
+            part.rename(zip_path)
+        out = tree / dep['output_path']
+        shutil.rmtree(out, ignore_errors=True)
+        prefix = dep.get('strip_leading_dirs', '').strip('/') + '/'
+        with zipfile.ZipFile(zip_path) as archive:
+            for info in archive.infolist():
+                name = info.filename.removeprefix(prefix)
+                if info.is_dir() or name == info.filename or '..' in Path(name).parts:
+                    continue
+                (out / name).parent.mkdir(parents=True, exist_ok=True)
+                (out / name).write_bytes(archive.read(info))
+        print(f'ok    {dep["output_path"]} from {dep["download_filename"]}')
+
+
 def apply(stop=False):
     tree = Path.cwd()
     for top in (ROOT / 'dubna/src', ROOT / 'src'):
         shutil.copytree(top, tree, dirs_exist_ok=True, copy_function=copy_if_changed)
+    unpack_helium_deps(tree)
 
     patches = []
     for line in (ROOT / 'patches/series').read_text().splitlines():
@@ -211,13 +242,6 @@ def upstream():
     if have != want:
         print(f'helium: {have} -> {want}')
         new = 1
-    pin = re.search(r'kVersion\[\] = "([^"]+)"', UBLOCK_INSTALLER.read_text())[1]
-    tags = re.findall(r'refs/tags/(\S+)', remote('--tags', '--refs',
-                                                  'https://github.com/imputnet/uBlock.git'))
-    latest = max(tags, key=key)
-    if key(latest) > key(pin):
-        print(f'uBlock Origin: {pin} -> {latest} (pin in {UBLOCK_INSTALLER.relative_to(ROOT)})')
-        new = 1
     have = run('git', '-C', str(ROOT / 'dubna'), 'rev-parse', 'HEAD', capture_output=True,
                text=True).stdout.strip()
     want = remote(url('dubna'), 'refs/heads/main').split()[0]
@@ -247,11 +271,11 @@ def build_image(build_dir):
     run('podman', 'build', '-q', '-t', IMAGE, str(context))
 
 
-# What preparing the tree reads besides src/ and dubna/src/: the Chromium version, the patches,
-# their translations, the gclient config and hooks, domain substitution's lists, and the scripts
-# that run them. Taking in too
-# much costs only a needless prepare.
-PREP_INPUTS = ('helium/chromium_version.txt', 'helium/patches', 'helium/utils',
+# What preparing the tree reads besides src/ and dubna/src/: the Chromium version, Helium's
+# pinned downloads (deps.ini), the patches, their translations, the gclient config and hooks,
+# domain substitution's lists, and the scripts that run them. Taking in too much costs only a
+# needless prepare.
+PREP_INPUTS = ('helium/chromium_version.txt', 'helium/deps.ini', 'helium/patches', 'helium/utils',
                'helium/domain_regex.list', 'helium/domain_substitution.list', 'patches',
                'dubna/patches', 'dubna/l10n', 'dubna/tools/translate.py', 'res', 'post-sync.sh',
                '.gclient', 'tennessine.py', 'tools')

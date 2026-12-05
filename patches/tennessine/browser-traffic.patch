@@ -4,8 +4,8 @@
 # only Android has: DRM is MediaDrm provisioning, which asks Google's server. A page that plays
 # protected media provisions as it needs to; pre-provisioning at startup waits for an Automatic row
 # that a page needed once (dubna's browser_traffic::FetchesAutomatically); Content-blocker lists
-# reach uBlock Origin through its managed storage (src/extensions/browser/api/storage), and the
-# installer reloads uBO when the row changes.
+# reach uBlock Origin through its managed storage (src/extensions/browser/api/storage), and
+# src/chrome/browser/ublock reloads uBO when the row changes.
 --- a/components/helium_services/helium_services_helpers.cc
 +++ b/components/helium_services/helium_services_helpers.cc
 @@ -75,12 +75,18 @@
@@ -96,13 +96,14 @@
      "value_store_cache.cc",
      "value_store_cache.h",
      "value_store_util.cc",
-@@ -58,6 +62,8 @@
+@@ -58,6 +62,9 @@
      ":settings_namespace",
      ":settings_observer",
      "//base",
 +    "//components/browser_traffic",
 +    "//components/helium_services",
      "//components/keyed_service/content",
++    "//components/user_prefs",
      "//components/value_store",
      "//content/public/browser",
 --- a/extensions/browser/api/storage/storage_frontend.cc
@@ -115,12 +116,13 @@
  #include "extensions/browser/event_router.h"
  #include "extensions/browser/extension_registry.h"
  #include "extensions/browser/extension_system.h"
-@@ -278,6 +279,8 @@
+@@ -278,6 +279,9 @@
  
    if (success) {
      get_result.data = result.PassSettings();
 +    // tennessine: what uBlock Origin reads of browser traffic.
-+    AddUBlockManagedStorage(extension_id, storage_area, *get_result.data);
++    AddUBlockManagedStorage(browser_context_, extension_id, storage_area,
++                            *get_result.data);
    }
  
    std::move(callback).Run(std::move(get_result));
