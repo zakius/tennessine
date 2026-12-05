@@ -30,7 +30,7 @@
 +// no OnBrowserCreated() starts split mode extensions' incognito background
 +// pages. The incognito profile's creation does, once its observers have run.
 +void CreateIncognitoBackgroundHosts(base::WeakPtr<Profile> profile) {
-+  if (!profile) {
++  if (!profile || !profile->IsIncognitoProfile()) {
 +    return;
 +  }
 +  if (ProcessManager* manager = ProcessManager::Get(profile.get())) {
