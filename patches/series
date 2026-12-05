@@ -58,11 +58,9 @@ helium/patches/helium/core/ublock-reconfigure-defaults.patch
 helium/patches/helium/core/ublock-dns-uncloaking.patch
 # chrome://extensions lists it, so it can be turned off.
 helium/patches/helium/ui/ublock-show-in-settings.patch
-# Ours around it (src/chrome/browser/ublock): it reloads when browser traffic's row changes, and
-# it can be removed, as the downloaded copy could, and stays removed.
-patches/tennessine/ublock-built-in.patch
-# Its filter lists as browser traffic routes them, and "Update filter lists now".
-patches/tennessine/ublock-lists.patch
+# Its filter lists as browser traffic routes them, and "Update filter lists now", from dubna
+# (dubna/src/chrome/browser/ublock): it can be turned off, not removed, as in Helium.
+dubna/patches/ublock-lists.patch
 
 # Our strings in their own .grd, from dubna; src/chrome/app/oganesson_strings.grdp lists its parts.
 dubna/patches/own-strings.patch
@@ -152,5 +150,8 @@ patches/tennessine/autoplay-settings.patch
 # Video with sound keeps playing in the background, as audio alone does.
 patches/tennessine/background-playback.patch
 # Settings > Privacy and security > Close tabs on exit (src/chrome/browser/clear_on_exit), and Exit
-# in the app menu. Last: its hunks sit beside the app icon's and Browser traffic's.
+# in the app menu. After the app icon's and Browser traffic's patches: its hunks sit beside theirs.
 patches/tennessine/close-tabs-on-exit.patch
+# Setup (src/chrome/browser/setup): browser traffic and the privacy opt-ins, before the browser
+# downloads anything by itself.
+patches/tennessine/setup.patch

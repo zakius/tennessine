@@ -20,6 +20,7 @@ import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.R;
 import org.chromium.chrome.browser.settings.ChromeBaseSettingsFragment;
+import org.chromium.chrome.browser.setup.SetupSettings;
 import org.chromium.components.browser_ui.settings.ChromeBaseListPreference;
 import org.chromium.components.browser_ui.settings.ChromeBasePreference;
 import org.chromium.components.browser_ui.settings.ChromeBasePreferenceCategory;
@@ -66,13 +67,14 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
     private final SettableMonotonicObservableSupplier<String> mPageTitle =
             ObservableSuppliers.createMonotonic();
     private final List<RowPreferences> mRows = new ArrayList<>();
+    private ChromeBasePreference mHeld;
     private TextMessagePreference mStale;
     private ChromeBaseListPreference mPreset;
     private EditTextPreference mServer;
     private ChromeSwitchPreference mHealthCheck;
     private ChromeBasePreference mTest;
     private @Nullable ChromeBasePreference mUpdateCertificates;
-    private @Nullable ChromeBasePreference mUpdateLists;
+    private @Nullable UpdateListsPreference mUpdateLists;
     private String mUpdateStatus = "";
 
     @Override
@@ -88,6 +90,12 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
                         + " downloads are not affected.");
         screen.addPreference(intro);
 
+        mHeld = new ChromeBasePreference(context);
+        mHeld.setTitle("Setup isn't finished");
+        mHeld.setSummary("Until it is, nothing here downloads by itself. Tap to finish it.");
+        mHeld.setFragment(SetupSettings.class.getName());
+        screen.addPreference(mHeld);
+
         mStale = new TextMessagePreference(context, null);
         mStale.setTitle("Certificate data is out of date");
         mStale.setSummary(
@@ -95,45 +103,11 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
                         + " trusted. Update it below, or check your server.");
         screen.addPreference(mStale);
 
-        // A dialog's fragment finds its preference by key.
-        mPreset = new ChromeBaseListPreference(context, null);
-        mPreset.setKey("preset");
-        mPreset.setTitle("Preset");
-        mPreset.setDialogTitle("Preset");
-        mPreset.setEntries(PRESETS);
-        mPreset.setEntryValues(new String[] {"0", "1", "2"});
-        mPreset.setPersistent(false);
-        mPreset.setOnPreferenceChangeListener(
-                (pref, value) -> {
-                    BrowserTrafficBridgeJni.get().applyPreset(Integer.parseInt((String) value));
-                    refresh();
-                    return false;
-                });
+        mPreset = createPresetPreference(context, this::refresh);
         screen.addPreference(mPreset);
 
         ChromeBasePreferenceCategory server = addCategory(screen, "Helium services server");
-        mServer = new EditTextPreference(context);
-        mServer.setKey("server");
-        mServer.setTitle("Server");
-        mServer.setDialogTitle("Server");
-        mServer.setDialogMessage(
-                "For the rows that go through your server: any server running helium-services."
-                        + " https, or http on localhost. Nothing falls back to direct: if it's"
-                        + " unreachable, those downloads wait. Empty for none.");
-        mServer.setPersistent(false);
-        mServer.setOnPreferenceChangeListener(
-                (pref, value) -> {
-                    if (!BrowserTrafficBridgeJni.get().setServer(((String) value).trim())) {
-                        Toast.makeText(
-                                        context,
-                                        "Not a server address. Use https://host, or"
-                                                + " http://localhost, with no path.",
-                                        Toast.LENGTH_LONG)
-                                .show();
-                    }
-                    refresh();
-                    return false;
-                });
+        mServer = createServerPreference(context, this::refresh);
         server.addPreference(mServer);
 
         mHealthCheck = new ChromeSwitchPreference(context);
@@ -147,21 +121,7 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
                 });
         server.addPreference(mHealthCheck);
 
-        mTest = new ChromeBasePreference(context);
-        mTest.setTitle("Test the server");
-        mTest.setOnPreferenceClickListener(
-                pref -> {
-                    mTest.setSummary("Checking…");
-                    BrowserTrafficBridgeJni.get().checkServer(
-                            answered ->
-                                    mTest.setSummary(
-                                            answered
-                                                    ? "Server answered."
-                                                    : "No answer. The address must be https, or"
-                                                            + " http on localhost, and"
-                                                            + " reachable."));
-                    return true;
-                });
+        mTest = createTestPreference(context);
         server.addPreference(mTest);
 
         for (int row : BrowserTrafficBridgeJni.get().getShownRows()) addRow(screen, row);
@@ -221,37 +181,20 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
             mUpdateCertificates = update;
         }
         if (row == BrowserTrafficBridge.CONTENT_BLOCKER) {
-            ChromeBasePreference update = new ChromeBasePreference(context);
-            update.setTitle("Update filter lists now");
-            update.setSummary("uBlock Origin updates them in the background.");
-            update.setOnPreferenceClickListener(
-                    pref -> {
-                        BrowserTrafficBridgeJni.get().updateContentBlockerListsNow(getProfile());
-                        update.setSummary(
-                                "Updating. uBlock Origin's dashboard shows when each list last"
-                                        + " updated.");
-                        return true;
-                    });
-            category.addPreference(update);
-            mUpdateLists = update;
+            mUpdateLists =
+                    new UpdateListsPreference(context, getProfile(), "Update filter lists now");
+            category.addPreference(mUpdateLists);
         }
         mRows.add(new RowPreferences(row, automatic, proxied));
     }
 
     /** Shows the settings as they are now: a change can move the preset or other rows. */
     private void refresh() {
+        mHeld.setVisible(!BrowserTrafficBridgeJni.get().isSetupFinished());
         mStale.setVisible(BrowserTrafficBridgeJni.get().certificatesStale());
-        int preset = BrowserTrafficBridgeJni.get().getPreset();
-        mPreset.setValue(preset == BrowserTrafficBridge.PRESET_CUSTOM ? null : "" + preset);
-        mPreset.setSummary(
-                (preset == BrowserTrafficBridge.PRESET_CUSTOM ? "Custom" : PRESETS[preset])
-                        + ": "
-                        + PRESET_DESCRIPTIONS[preset]);
-        String server = BrowserTrafficBridgeJni.get().getServer();
-        mServer.setText(server);
-        mServer.setSummary(server.isEmpty() ? "Not set" : server);
+        refreshPreset(mPreset);
+        refreshServer(mServer, mTest);
         mHealthCheck.setChecked(BrowserTrafficBridgeJni.get().isHealthCheckPeriodic());
-        mTest.setEnabled(!server.isEmpty());
         for (RowPreferences row : mRows) {
             row.mAutomatic.setChecked(BrowserTrafficBridgeJni.get().isAutomatic(row.mRow));
             if (row.mProxied != null) {
@@ -262,10 +205,7 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
                                 : "Off: direct " + rowSource(row.mRow) + ".");
             }
         }
-        if (mUpdateLists != null) {
-            mUpdateLists.setEnabled(
-                    !BrowserTrafficBridgeJni.get().isIdle(BrowserTrafficBridge.CONTENT_BLOCKER));
-        }
+        if (mUpdateLists != null) mUpdateLists.refresh();
         if (mUpdateCertificates != null) {
             long updated = BrowserTrafficBridgeJni.get().getCertificatesUpdated();
             String when =
@@ -275,6 +215,102 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
             mUpdateCertificates.setSummary(
                     mUpdateStatus.isEmpty() ? when : mUpdateStatus + " " + when);
         }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // Back from setup, or from Extensions, where uBlock Origin may have been turned on or off.
+        refresh();
+    }
+
+    /** The preset, for this page and setup. {@code changed} runs after a choice. */
+    public static ChromeBaseListPreference createPresetPreference(
+            Context context, Runnable changed) {
+        // A dialog's fragment finds its preference by key.
+        ChromeBaseListPreference preset = new ChromeBaseListPreference(context, null);
+        preset.setKey("preset");
+        preset.setTitle("Preset");
+        preset.setDialogTitle("Preset");
+        preset.setEntries(PRESETS);
+        preset.setEntryValues(new String[] {"0", "1", "2"});
+        preset.setPersistent(false);
+        preset.setOnPreferenceChangeListener(
+                (pref, value) -> {
+                    BrowserTrafficBridgeJni.get().applyPreset(Integer.parseInt((String) value));
+                    changed.run();
+                    return false;
+                });
+        return preset;
+    }
+
+    /** Shows the preset as it is now. */
+    public static void refreshPreset(ChromeBaseListPreference preset) {
+        int value = BrowserTrafficBridgeJni.get().getPreset();
+        preset.setValue(value == BrowserTrafficBridge.PRESET_CUSTOM ? null : "" + value);
+        preset.setSummary(
+                (value == BrowserTrafficBridge.PRESET_CUSTOM ? "Custom" : PRESETS[value])
+                        + ": "
+                        + PRESET_DESCRIPTIONS[value]);
+    }
+
+    /**
+     * The server's address, for this page and setup. An address that can't be a server changes
+     * nothing. {@code changed} runs after an edit.
+     */
+    public static EditTextPreference createServerPreference(Context context, Runnable changed) {
+        // A dialog's fragment finds its preference by key.
+        EditTextPreference server = new EditTextPreference(context);
+        server.setKey("server");
+        server.setTitle("Server");
+        server.setDialogTitle("Server");
+        server.setDialogMessage(
+                "For the rows that go through your server: any server running helium-services."
+                        + " https, or http on localhost. Nothing falls back to direct: if it's"
+                        + " unreachable, those downloads wait. Empty for none.");
+        server.setPersistent(false);
+        server.setOnPreferenceChangeListener(
+                (pref, value) -> {
+                    if (!BrowserTrafficBridgeJni.get().setServer(((String) value).trim())) {
+                        Toast.makeText(
+                                        context,
+                                        "Not a server address. Use https://host, or"
+                                                + " http://localhost, with no path.",
+                                        Toast.LENGTH_LONG)
+                                .show();
+                    }
+                    changed.run();
+                    return false;
+                });
+        return server;
+    }
+
+    /** "Test the server", for this page and setup. */
+    public static ChromeBasePreference createTestPreference(Context context) {
+        ChromeBasePreference test = new ChromeBasePreference(context);
+        test.setTitle("Test the server");
+        test.setOnPreferenceClickListener(
+                pref -> {
+                    test.setSummary("Checking…");
+                    BrowserTrafficBridgeJni.get().checkServer(
+                            answered ->
+                                    test.setSummary(
+                                            answered
+                                                    ? "Server answered."
+                                                    : "No answer. The address must be https, or"
+                                                            + " http on localhost, and"
+                                                            + " reachable."));
+                    return true;
+                });
+        return test;
+    }
+
+    /** Shows the server as it is now. */
+    public static void refreshServer(EditTextPreference server, ChromeBasePreference test) {
+        String url = BrowserTrafficBridgeJni.get().getServer();
+        server.setText(url);
+        server.setSummary(url.isEmpty() ? "Not set" : url);
+        test.setEnabled(!url.isEmpty());
     }
 
     private static ChromeBasePreferenceCategory addCategory(PreferenceScreen screen, String title) {

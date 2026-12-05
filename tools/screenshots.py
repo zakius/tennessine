@@ -113,6 +113,24 @@ def shell(command):
     return adb('shell', command).decode()
 
 
+def finish_setup():
+    """Marks setup finished in Local State, as its buttons do, for a test that starts the
+    browser: until then startup opens setup, and the browser downloads nothing by itself. As
+    root, with the browser stopped; a fresh profile gets a Local State of its own."""
+    local_state = f'{DATA}/app_chrome/Local State'
+    text = shell(f"cat '{local_state}' 2>/dev/null || true")
+    state = json.loads(text) if text.strip() else {}
+    state.setdefault('browser_traffic', {})['setup_finished'] = True
+    uid = shell(f'stat -c %u {DATA}').strip()
+    shell(f'mkdir -p -m 771 {DATA}/app_chrome')
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp, 'Local State')
+        path.write_text(json.dumps(state))
+        adb('push', str(path), local_state)
+    shell(f"chmod 600 '{local_state}'; chown -R {uid}:{uid} {DATA}/app_chrome;"
+          f' chcon -R "$(stat -c %C {DATA})" {DATA}/app_chrome')
+
+
 def wait(check, timeout, what):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -218,6 +236,8 @@ def set_up(apk):
         adb('pull', prefs, str(tmp / 'prefs.xml'))
         state = json.loads((tmp / 'state').read_text())
         state.setdefault('omnibox', {})['is_in_bottom_position'] = True
+        # --disable-fre skipped setup; the later starts download as Direct does.
+        state.setdefault('browser_traffic', {})['setup_finished'] = True
         (tmp / 'state').write_text(json.dumps(state))
         xml = (tmp / 'prefs.xml').read_text()
         # TopAnchored is what startup reads, before Local State: 3 is "bottom, set

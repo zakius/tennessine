@@ -1,0 +1,148 @@
+// Copyright 2026 The tennessine Authors
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+package org.chromium.chrome.browser.setup;
+
+import static org.chromium.components.content_settings.PrefNames.COOKIE_CONTROLS_MODE;
+
+import android.content.Intent;
+import android.provider.Browser;
+
+import org.chromium.base.ContextUtils;
+import org.chromium.base.IntentUtils;
+import org.chromium.build.annotations.NullMarked;
+import org.chromium.chrome.browser.IntentHandler;
+import org.chromium.chrome.browser.preferences.Pref;
+import org.chromium.chrome.browser.profiles.Profile;
+import org.chromium.components.content_settings.CookieControlsMode;
+import org.chromium.components.prefs.PrefService;
+import org.chromium.components.user_prefs.UserPrefs;
+
+/**
+ * Setup's privacy opt-ins, which Settings > Privacy and security has too (PrivacyOptInSwitch), as
+ * oganesson's. Use defaults resets them; Paranoid mode turns them all on. Third-party cookies are
+ * blocked from the start, as in oganesson, from Helium's defaults (modify-default-prefs); the
+ * others start off.
+ */
+@NullMarked
+public final class PrivacyOptIns {
+    public static final int BLOCK_THIRD_PARTY_COOKIES = 0;
+    public static final int HIDE_IP_FROM_WEBRTC = 1;
+    public static final int DO_NOT_TRACK = 2;
+    public static final int OUTSIDE_LINKS_IN_INCOGNITO = 3;
+    public static final int COUNT = 4;
+
+    // prefs::kWebRTCIPHandlingPolicy, and blink's kWebRTCIPHandling* values that show the local
+    // address.
+    private static final String WEBRTC_POLICY = "webrtc.ip_handling_policy";
+    private static final String WEBRTC_SHOWN = "default";
+    private static final String WEBRTC_SHOWN_TOO = "default_public_and_private_interfaces";
+    private static final String WEBRTC_HIDDEN = "default_public_interface_only";
+
+    // In the app's shared preferences, not the profile's: LaunchIntentDispatcher reads it before
+    // the browser's native side may have started.
+    private static final String OUTSIDE_LINKS_KEY = "tennessine.outside_links_in_incognito";
+
+    private PrivacyOptIns() {}
+
+    static String title(int optIn) {
+        switch (optIn) {
+            case BLOCK_THIRD_PARTY_COOKIES:
+                return "Block third-party cookies";
+            case HIDE_IP_FROM_WEBRTC:
+                return "Hide your local IP address from WebRTC";
+            case DO_NOT_TRACK:
+                return "Send a \"Do Not Track\" request";
+            default:
+                return "Open links from other apps in incognito";
+        }
+    }
+
+    static String summary(int optIn) {
+        switch (optIn) {
+            case BLOCK_THIRD_PARTY_COOKIES:
+                return "Sites can't use cookies to follow you across other sites.";
+            case HIDE_IP_FROM_WEBRTC:
+                return "Video calls and other WebRTC pages see only your public address.";
+            case DO_NOT_TRACK:
+                return "Sites decide what to do with it, and most ignore it.";
+            default:
+                return "A link that another app opens here gets a new incognito tab.";
+        }
+    }
+
+    static boolean isOn(Profile profile, int optIn) {
+        PrefService prefs = UserPrefs.get(profile);
+        switch (optIn) {
+            case BLOCK_THIRD_PARTY_COOKIES:
+                return prefs.getInteger(COOKIE_CONTROLS_MODE)
+                        == CookieControlsMode.BLOCK_THIRD_PARTY;
+            case HIDE_IP_FROM_WEBRTC:
+                String policy = prefs.getString(WEBRTC_POLICY);
+                return !policy.equals(WEBRTC_SHOWN) && !policy.equals(WEBRTC_SHOWN_TOO);
+            case DO_NOT_TRACK:
+                return prefs.getBoolean(Pref.ENABLE_DO_NOT_TRACK);
+            default:
+                return outsideLinksInIncognito();
+        }
+    }
+
+    static void set(Profile profile, int optIn, boolean on) {
+        PrefService prefs = UserPrefs.get(profile);
+        switch (optIn) {
+            case BLOCK_THIRD_PARTY_COOKIES:
+                // Off is Chromium's default.
+                prefs.setInteger(
+                        COOKIE_CONTROLS_MODE,
+                        on ? CookieControlsMode.BLOCK_THIRD_PARTY : CookieControlsMode.INCOGNITO_ONLY);
+                break;
+            case HIDE_IP_FROM_WEBRTC:
+                prefs.setString(WEBRTC_POLICY, on ? WEBRTC_HIDDEN : WEBRTC_SHOWN);
+                break;
+            case DO_NOT_TRACK:
+                prefs.setBoolean(Pref.ENABLE_DO_NOT_TRACK, on);
+                break;
+            default:
+                ContextUtils.getAppSharedPreferences()
+                        .edit()
+                        .putBoolean(OUTSIDE_LINKS_KEY, on)
+                        .apply();
+        }
+    }
+
+    /** Back to the browser's default. */
+    static void reset(Profile profile, int optIn) {
+        PrefService prefs = UserPrefs.get(profile);
+        switch (optIn) {
+            case BLOCK_THIRD_PARTY_COOKIES:
+                prefs.clearPref(COOKIE_CONTROLS_MODE);
+                break;
+            case HIDE_IP_FROM_WEBRTC:
+                prefs.clearPref(WEBRTC_POLICY);
+                break;
+            case DO_NOT_TRACK:
+                prefs.clearPref(Pref.ENABLE_DO_NOT_TRACK);
+                break;
+            default:
+                ContextUtils.getAppSharedPreferences().edit().remove(OUTSIDE_LINKS_KEY).apply();
+        }
+    }
+
+    public static boolean outsideLinksInIncognito() {
+        return ContextUtils.getAppSharedPreferences().getBoolean(OUTSIDE_LINKS_KEY, false);
+    }
+
+    /**
+     * For LaunchIntentDispatcher: {@code intent}, another app's link on its way to the tabbed
+     * activity, opens in a new incognito tab. The tabbed activity opens one only for an intent
+     * from the browser itself, so the intent becomes one.
+     */
+    public static void openInIncognito(Intent intent) {
+        intent.putExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB, true);
+        intent.putExtra(
+                Browser.EXTRA_APPLICATION_ID,
+                ContextUtils.getApplicationContext().getPackageName());
+        IntentUtils.addTrustedIntentExtras(intent);
+    }
+}
