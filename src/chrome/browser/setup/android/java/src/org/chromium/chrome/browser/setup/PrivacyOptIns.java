@@ -45,6 +45,9 @@ public final class PrivacyOptIns {
     // In the app's shared preferences, not the profile's: LaunchIntentDispatcher reads it before
     // the browser's native side may have started.
     private static final String OUTSIDE_LINKS_KEY = "tennessine.outside_links_in_incognito";
+    // Marks forOutsideLink()'s intents for the tabbed activity (isOutsideLink()).
+    private static final String EXTRA_OUTSIDE_LINK =
+            "org.chromium.chrome.browser.setup.OUTSIDE_LINK";
 
     private PrivacyOptIns() {}
 
@@ -155,10 +158,20 @@ public final class PrivacyOptIns {
         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
         intent.setComponent(forwarded.getComponent());
         intent.putExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB, true);
+        intent.putExtra(EXTRA_OUTSIDE_LINK, true);
         intent.putExtra(
                 Browser.EXTRA_APPLICATION_ID,
                 ContextUtils.getApplicationContext().getPackageName());
         IntentUtils.addTrustedIntentExtras(intent);
         return intent;
+    }
+
+    /**
+     * For the tabbed activity (setup.patch): whether {@code intent} is a link from another app
+     * that forOutsideLink() sent to incognito. While a policy turns incognito off, it opens in a
+     * regular tab instead, as it would with the opt-in off.
+     */
+    public static boolean isOutsideLink(Intent intent) {
+        return IntentUtils.safeGetBooleanExtra(intent, EXTRA_OUTSIDE_LINK, false);
     }
 }
