@@ -162,3 +162,6 @@ dubna/patches/hardening.patch
 # Privacy > Hardening, for the opt-ins above (src/chrome/browser/hardening/android); setup has
 # them as its last page.
 patches/tennessine/hardening.patch
+# Build-time hardening, from dubna: the strong stack protector and stack clash protection, and
+# args.gn's shadow call stack on arm64 only.
+dubna/patches/compiler-hardening.patch
