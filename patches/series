@@ -155,3 +155,10 @@ patches/tennessine/close-tabs-on-exit.patch
 # Setup (src/chrome/browser/setup): browser traffic and the privacy opt-ins, before the browser
 # downloads anything by itself.
 patches/tennessine/setup.patch
+# The hardening opt-ins from dubna (dubna/src/chrome/browser/hardening): their prefs, the features
+# they turn on at startup, the JavaScript optimizer setting's Block without JIT, and seccomp-bpf's
+# no new executable memory in a renderer started without JIT.
+dubna/patches/hardening.patch
+# Privacy > Hardening, for the opt-ins above (src/chrome/browser/hardening/android); setup has
+# them as its last page.
+patches/tennessine/hardening.patch

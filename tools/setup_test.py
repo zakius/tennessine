@@ -5,16 +5,19 @@ profile, and finishes setup in one of its three ways.
 
   Paranoid mode, on a profile that let third-party cookies through: startup
   opens setup over the first tab; the button finishes it with Shut in and every
-  privacy opt-in on, a restart doesn't open it again, and a link from another
-  app opens in incognito.
-  Use defaults: finishes it with Direct, and a link from another app opens in a
-  regular tab.
+  privacy and hardening opt-in on (memory tagging excepted: the emulator has no
+  MTE), a restart doesn't open it again, and a link from another app opens in
+  incognito.
+  Use defaults, on a profile with every hardening opt-in on: finishes it with
+  Direct and every hardening opt-in off, and a link from another app opens in
+  a regular tab.
   A profile that never finished setup, with browser traffic set before (Through
   my server, as an earlier build saved it): setup opens with that preset
   chosen; Keep these choices and finish, on its Browser traffic page, waits
   for the server to answer Test, then finishes it with the preset kept.
 
-traffic_test.py checks what the browser downloads before and after. The test
+traffic_test.py checks what the browser downloads before and after, and
+hardening_test.py what the hardening opt-ins do. The test
 saves the profile first and puts it back at the end.
 
 Usage: tools/setup_test.py
@@ -37,6 +40,7 @@ PREFERENCES = f'{DATA}/app_chrome/Default/Preferences'
 SHARED_PREFS = f'{DATA}/shared_prefs/{PACKAGE}_preferences.xml'
 WELCOME = 'Choose what the browser does by itself'
 ROWS = ('certificates', 'drm', 'extensions', 'content_blocker')
+HARDENING_PREFS = ('site_isolation', 'partitioning', 'attack_surface', 'https')
 # The server's port on the device, which adb reverse takes to the host.
 SERVER_PORT = 8126
 # Through my server, as Settings saves it (traffic_test.py's THROUGH_SERVER),
@@ -119,6 +123,20 @@ def link_in_incognito(tag):
     return page not in regular
 
 
+def hardening(on):
+    """Whether every hardening opt-in but memory tagging is ON (or off): the Local State
+    prefs, and for the JIT one the JavaScript optimizer setting's default, Block."""
+    prefs = read_json(LOCAL_STATE).get('hardening', {})
+    optimizer = (read_json(PREFERENCES).get('profile', {})
+                 .get('default_content_setting_values', {}).get('javascript_optimizer'))
+    return (all(prefs.get(pref, False) is on for pref in HARDENING_PREFS)
+            and (optimizer == 2) is on)
+
+
+def memory_tagging():
+    return read_json(LOCAL_STATE).get('hardening', {}).get('memory_tagging', False)
+
+
 def check(failures, what, ok):
     print(f'  {"ok  " if ok else "FAIL"} {what}', flush=True)
     if not ok:
@@ -147,6 +165,9 @@ def paranoid(failures):
                 and 'name="tennessine.outside_links_in_incognito" value="true"'
                 in shell(f"cat '{SHARED_PREFS}'"))
     check(failures, 'every privacy opt-in on', saved(privacy, 'the privacy opt-ins'))
+    check(failures, 'every hardening opt-in on',
+          saved(lambda: hardening(True), 'the hardening opt-ins'))
+    check(failures, 'memory tagging left off, as this device has no MTE', not memory_tagging())
     shell(f'am force-stop {PACKAGE}')
     start()
     time.sleep(15)
@@ -156,7 +177,8 @@ def paranoid(failures):
 
 def defaults(failures):
     print('use defaults', flush=True)
-    fresh()
+    fresh(local_state={'hardening': dict.fromkeys(HARDENING_PREFS + ('memory_tagging',), True)},
+          preferences={'profile': {'default_content_setting_values': {'javascript_optimizer': 2}}})
     check(failures, 'startup opens setup', opens_setup())
     wait_for(lambda: tap_text('Use defaults'), 30, 'Use defaults')
     check(failures, 'finished, with Direct', saved(
@@ -164,6 +186,8 @@ def defaults(failures):
         and not any(traffic().get(row, {}).get('download') for row in ROWS)
         and not any(traffic().get(row, {}).get('route') for row in ROWS),
         'Direct'))
+    check(failures, 'every hardening opt-in off, memory tagging too',
+          saved(lambda: hardening(False) and not memory_tagging(), 'the hardening opt-ins'))
     check(failures, 'a link from another app opens in a regular tab',
           not link_in_incognito('defaults'))
 
