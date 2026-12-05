@@ -19,6 +19,12 @@ among its tabs:
   Crash: a crash of the browser process in the background keeps them.
   Killed: Android ending the process in the background keeps them.
   Force stop: a force stop closes them.
+  Update: an update of the app, after Home or while the window shows, keeps
+  them. Android 12 and 13 record it as a force stop.
+  Update, then force stop: a force stop after an update, with no window
+  opened since, keeps them: the update had ended the window's process.
+  Update, reopen, force stop: a force stop of a window opened after the
+  update closes them.
   Two windows: the tabs are all windows' tabs. With two windows in Recents
   after Android ended the browser, a swipe of the one reopened, while it
   shows, is a quit; a new window opening while the other is still in Recents
@@ -26,8 +32,9 @@ among its tabs:
 
 The test removes a task as Recents does when the user swipes it away
 (`am stack remove`, ActivityTaskManager.removeTask), and turns the switch on
-and off in Settings; it leaves it off. When the tabs close, the saved tabs of
-all windows lose the test pages too.
+and off in Settings; it leaves it off. An update installs the installed APK
+again (`adb install -r`), which Android takes for an update. When the tabs
+close, the saved tabs of all windows lose the test pages too.
 
 Usage: tools/close_tabs_on_exit_test.py [APK]
 """
@@ -44,6 +51,8 @@ from xpi_install_test import serve, tap_text, targets, wait_for
 PRIVACY_SETTINGS = 'org.chromium.chrome.browser.privacy.settings.PrivacySettings'
 SWITCH = 'Close tabs on exit'
 PREFS = f'{DATA}/shared_prefs/{PACKAGE}_preferences.xml'
+# A copy of the installed APK, which an update installs again.
+INSTALLED_APK = None
 
 
 def pid():
@@ -106,7 +115,8 @@ def restores_last_page(origin):
 def task_id():
     """The browser's latest task in Recents (dumpsys lists hidden ones before)."""
     recents = shell('dumpsys activity recents')
-    return re.search(rf'Recent #\d+: Task{{\w+ #(\d+) type=\w+ A=\d+:{re.escape(PACKAGE)}}}',
+    # Android 12 and 13 list more after the package.
+    return re.search(rf'Recent #\d+: Task{{\w+ #(\d+) type=\w+ A=\d+:{re.escape(PACKAGE)}[ }}]',
                      recents)[1]
 
 
@@ -131,7 +141,8 @@ def end_by_exit():
 
 def shown():
     """Whether the browser's window is the one shown, resumed."""
-    return PACKAGE in shell('dumpsys activity activities | grep topResumedActivity')
+    # Android 12 lists mResumedActivity, 16 topResumedActivity.
+    return PACKAGE in shell('dumpsys activity activities | grep ResumedActivity || true')
 
 
 def end_by_removal_shown():
@@ -180,6 +191,32 @@ def end_by_force_stop():
     shell(f'am force-stop {PACKAGE}')
 
 
+def update():
+    adb('install', '-r', INSTALLED_APK)
+
+
+def end_by_update_shown():
+    shell(f'monkey -p {PACKAGE} -c android.intent.category.LAUNCHER 1')
+    wait_for(shown, 30, 'the window to show')
+    update()
+
+
+def end_by_update_then_force_stop():
+    update()
+    # The force stop ends a process with no window, as a content provider's query starts.
+    shell(f'content query --uri content://{PACKAGE}.FileProvider/none || true')
+    wait_for(pid, 30, 'the browser to start')
+    end_by_force_stop()
+
+
+def end_by_update_reopen_force_stop():
+    update()
+    launch()
+    shell('input keyevent KEYCODE_HOME')
+    time.sleep(3)
+    end_by_force_stop()
+
+
 def new_window(url):
     """Opens URL in a new window, a task of its own, as Chromium's "New window" does."""
     shell(f'am start -n {PACKAGE}/org.chromium.chrome.browser.ChromeTabbedActivity'
@@ -225,6 +262,10 @@ CASES = [
     ('crash', True, end_by_crash, True),
     ('killed', True, end_by_kill, True),
     ('force stop', True, end_by_force_stop, False),
+    ('update', True, update, True),
+    ('update, shown', True, end_by_update_shown, True),
+    ('update, then force stop', True, end_by_update_then_force_stop, True),
+    ('update, reopen, force stop', True, end_by_update_reopen_force_stop, False),
 ]
 
 
@@ -251,7 +292,11 @@ def main():
     adb('root')
     wait_for(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
     failures = 0
+    global INSTALLED_APK
     with tempfile.TemporaryDirectory() as tmp:
+        INSTALLED_APK = f'{tmp}/installed.apk'
+        installed = shell(f'pm path {PACKAGE}').strip().removeprefix('package:')
+        adb('pull', installed, INSTALLED_APK)
         for page in ('one', 'two'):
             Path(tmp, f'{page}.html').write_text(f'<!doctype html><title>{page}</title>{page}')
         server = serve(tmp)
