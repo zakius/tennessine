@@ -42,10 +42,10 @@
          newIntent.setClassName(
                  mActivity.getApplicationContext().getPackageName(), targetActivityClassName);
 +        // tennessine: another app's link opens in incognito when the user chose so.
-+        if (Intent.ACTION_VIEW.equals(mIntent.getAction())
++        if (PrivacyOptIns.outsideLinksInIncognito()
 +                && !IntentHandler.wasIntentSenderChrome(mIntent)
-+                && PrivacyOptIns.outsideLinksInIncognito()) {
-+            PrivacyOptIns.openInIncognito(newIntent);
++                && !IntentHandler.shouldIgnoreIntent(mIntent, mActivity)) {
++            newIntent = PrivacyOptIns.forOutsideLink(mIntent, newIntent);
 +        }
          newIntent.setFlags(
                  Intent.FLAG_ACTIVITY_CLEAR_TOP

@@ -7,14 +7,17 @@ package org.chromium.chrome.browser.setup;
 import static org.chromium.components.content_settings.PrefNames.COOKIE_CONTROLS_MODE;
 
 import android.content.Intent;
+import android.net.Uri;
 import android.provider.Browser;
 
 import org.chromium.base.ContextUtils;
+import org.chromium.base.IntentUtils;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.chrome.browser.IntentHandler;
 import org.chromium.chrome.browser.preferences.Pref;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.components.content_settings.CookieControlsMode;
+import org.chromium.components.embedder_support.util.UrlUtilities;
 import org.chromium.components.prefs.PrefService;
 import org.chromium.components.user_prefs.UserPrefs;
 
@@ -133,16 +136,27 @@ public final class PrivacyOptIns {
     }
 
     /**
-     * For LaunchIntentDispatcher: {@code intent}, another app's link on its way to the tabbed
-     * activity, opens in a new incognito tab. It stays another app's intent, with every check
-     * that brings: the pending incognito URL, which Chromium sets for its own links that may come
-     * back through an app chooser, lets that one URL open in incognito, and the tabbed activity
-     * opens an incognito tab only for the browser's own application id.
+     * For LaunchIntentDispatcher, with the opt-in on: what goes to the tabbed activity for {@code
+     * link}, another app's intent that the browser opens. A web link goes as a new intent of the
+     * browser's own, for a new incognito tab, which the tabbed activity opens only for the
+     * browser's own intents. It has the link's address and nothing else of the other app's
+     * intent, so being the browser's own lets it do nothing more. Anything else goes as {@code
+     * forwarded}.
      */
-    public static void openInIncognito(Intent intent) {
-        IntentHandler.setPendingIncognitoUrl(intent);
+    public static Intent forOutsideLink(Intent link, Intent forwarded) {
+        Uri url = link.getData();
+        if (!Intent.ACTION_VIEW.equals(link.getAction())
+                || url == null
+                || !UrlUtilities.isHttpOrHttps(url.toString())) {
+            return forwarded;
+        }
+        Intent intent = new Intent(Intent.ACTION_VIEW, url);
+        intent.setComponent(forwarded.getComponent());
+        intent.putExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB, true);
         intent.putExtra(
                 Browser.EXTRA_APPLICATION_ID,
                 ContextUtils.getApplicationContext().getPackageName());
+        IntentUtils.addTrustedIntentExtras(intent);
+        return intent;
     }
 }

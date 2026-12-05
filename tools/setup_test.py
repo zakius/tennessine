@@ -26,10 +26,9 @@ import sys
 import threading
 import tempfile
 import time
-import urllib.request
 from pathlib import Path
 
-from screenshots import ADB, DATA, DEVTOOLS_PORT, PACKAGE, adb, devtools, shell
+from screenshots import ADB, DATA, PACKAGE, UBLOCK, adb, devtools, shell
 from xpi_install_test import shows_text, tap_text, wait_for
 
 BACKUP = '/data/local/tmp/setup-test-profile.tar'
@@ -97,25 +96,24 @@ def opens_setup():
 
 
 def link_in_incognito(tag):
-    """Opens a tab as the browser does (DevTools' /json/new), then a link as another app
-    does (adb's shell); whether the link's page is in another browser context than the
-    tab's: in incognito."""
-    adb('forward', f'tcp:{DEVTOOLS_PORT}', 'localabstract:chrome_devtools_remote')
-    own = f'http://example.com/?own-{tag}'
-    outside = f'http://example.com/?outside-{tag}'
-    request = urllib.request.Request(
-        f'http://127.0.0.1:{DEVTOOLS_PORT}/json/new?{own}', method='PUT')
-    urllib.request.urlopen(request, timeout=10).read()
-    shell(f"am start -a android.intent.action.VIEW -d '{outside}' -p {PACKAGE}")
+    """Opens a link as another app does (adb's shell); whether its page is in
+    another browser context than uBlock Origin's background page, which runs in
+    the regular profile: in incognito."""
+    address = f'example.com/?outside-{tag}'
+    shell(f"am start -a android.intent.action.VIEW -d 'http://{address}' -p {PACKAGE}")
 
     def contexts():
         session = devtools()
-        found = {target['url']: target['browserContextId']
-                 for target in session.call('Target.getTargets')['targetInfos']}
+        targets = session.call('Target.getTargets')['targetInfos']
         session.close()
-        return found if own in found and outside in found else None
-    found = wait_for(contexts, 60, 'both pages')
-    return found[own] != found[outside]
+        # The browser may upgrade it to https.
+        page = [t['browserContextId'] for t in targets
+                if t['url'] in (f'http://{address}', f'https://{address}')]
+        ublock = [t['browserContextId'] for t in targets
+                  if t['url'].startswith(f'chrome-extension://{UBLOCK}/')]
+        return (page[0], ublock[0]) if page and ublock else None
+    page, ublock = wait_for(contexts, 60, 'the page and uBlock Origin')
+    return page != ublock
 
 
 def check(failures, what, ok):
