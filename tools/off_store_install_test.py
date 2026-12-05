@@ -9,7 +9,10 @@ developer's key alone, as those stores' are (src/chrome/browser/
 off_store_installs). The test installs one from Opera's store: its page shows
 "Add to Opera" only to a desktop Opera's User-Agent header, and its download
 redirects to Opera's CDN. Then one from Edge's package URL, linked from
-example.com. Then one that an installer extension, loaded with
+example.com, which redirects to Edge's CDN over plain http: a local HTTP
+server stands in for it under a new host each run, so HTTPS-First mode warns
+first, as it does the first time on the real one, and the test continues to
+the site. Then one that an installer extension, loaded with
 --load-extension, downloads from example.com. Each time it accepts the
 install prompt, waits for the extension's background page and uninstalls it.
 Last, a .crx that a page on example.com links to, which mustn't install: no
@@ -25,6 +28,7 @@ import hashlib
 import http.server
 import io
 import json
+import secrets
 import ssl
 import subprocess
 import sys
@@ -41,6 +45,15 @@ OPERA = 'addons.opera.com'
 OPERA_CDN = 'addons-extensions.operacdn.com'
 EDGE = 'edge.microsoft.com'
 OTHER = 'example.com'
+# This run's file names: a name that the browser downloaded before brings up
+# "Download file again?". Edge's CDN goes under a host of its own, which
+# HTTPS-First mode hasn't been told to allow yet.
+RUN = secrets.token_hex(4)
+EDGE_CDN = f'msedgeextensions.t{RUN}.tlu.dl.delivery.mp.microsoft.com'
+EDGE_PACKAGE = f'http://{EDGE_CDN}/filestreamingservice/files/edge-{RUN}'
+OPERA_PACKAGE = f'https://{OPERA_CDN}/media/direct/opera-{RUN}.crx'
+INSTALLED_CRX = f'https://{OTHER}/installed-{RUN}.crx'
+DOWNLOADS = '/sdcard/Download'
 HOSTS = (OPERA, OPERA_CDN, EDGE, OTHER)
 OPERA_PAGE = f'https://{OPERA}/en/extensions/details/test/'
 EDGE_LINK = f'https://{OTHER}/edge.html'
@@ -121,7 +134,8 @@ class Server(http.server.ThreadingHTTPServer):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def setup(self):
-        self.request.do_handshake()  # in this connection's own thread
+        if isinstance(self.request, ssl.SSLSocket):
+            self.request.do_handshake()  # in this connection's own thread
         super().setup()
 
     def reply(self, status, content_type=None, body=b'', location=None):
@@ -136,7 +150,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         host = self.headers['Host'].split(':')[0]
-        url = f'https://{host}{self.path}'
+        scheme = 'https' if isinstance(self.request, ssl.SSLSocket) else 'http'
+        url = f'{scheme}://{host}{self.path}'
         user_agent = self.headers['User-Agent'] or ''
         # What Opera's store takes for a desktop Opera.
         desktop_opera = ' OPR/' in user_agent and 'Mobile' not in user_agent
@@ -146,12 +161,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             page = link_page('/extensions/download/test/') if desktop_opera else 'Get Opera'
             self.reply(200, 'text/html', page.encode())
         elif url == f'https://{OPERA}/extensions/download/test/' and desktop_opera:
-            self.reply(302, location=f'https://{OPERA_CDN}/media/direct/test.crx')
+            self.reply(302, location=OPERA_PACKAGE)
         elif url == EDGE_LINK:
             self.reply(200, 'text/html',
                        link_page(f'https://{EDGE}/extensionwebstorebase/v1/crx?x=test').encode())
+        elif url == f'https://{EDGE}/extensionwebstorebase/v1/crx?x=test':
+            self.reply(302, location=EDGE_PACKAGE)
         elif url == OTHER_LINK:
-            self.reply(200, 'text/html', link_page('/other.crx').encode())
+            self.reply(200, 'text/html', link_page(f'/other-{RUN}.crx').encode())
         elif url in self.server.crx_files:
             self.reply(200, CRX_TYPE, self.server.crx_files[url])
         else:
@@ -173,14 +190,17 @@ def certificate(folder):
     return base64.b64encode(hashlib.sha256(der).digest()).decode()
 
 
-def serve(folder):
+def serve(folder=None):
+    """The HTTPS server, with FOLDER's certificate, or without FOLDER the HTTP
+    one."""
     server = Server(('127.0.0.1', 0), Handler)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(folder / 'tls.pem', folder / 'tls-key.pem')
-    # Handler.setup() does each handshake, so that a slow client doesn't hold
-    # up the others.
-    server.socket = context.wrap_socket(server.socket, server_side=True,
-                                        do_handshake_on_connect=False)
+    if folder:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(folder / 'tls.pem', folder / 'tls-key.pem')
+        # Handler.setup() does each handshake, so that a slow client doesn't
+        # hold up the others.
+        server.socket = context.wrap_socket(server.socket, server_side=True,
+                                            do_handshake_on_connect=False)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -223,6 +243,8 @@ def run_opera(server, addon_id):
 
 def run_edge(addon_id):
     tap_link(EDGE_LINK)
+    # HTTPS-First mode's warning about the CDN's plain http.
+    wait_for(lambda: tap_text(r'Continue to site'), 60, "HTTPS-First mode's warning")
     expect_install(addon_id)
 
 
@@ -230,7 +252,7 @@ def run_installer(installer_id, addon_id):
     target = wait_for(lambda: background(installer_id), 30, 'the installer extension')
     session = Devtools(target['webSocketDebuggerUrl'])
     session.call('Runtime.evaluate',
-                 expression=f"chrome.downloads.download({{url: 'https://{OTHER}/installed.crx'}})")
+                 expression=f"chrome.downloads.download({{url: '{INSTALLED_CRX}'}})")
     session.close()
     expect_install(addon_id)
 
@@ -256,19 +278,24 @@ def main():
         spki = certificate(tmp)
         ids = {}
         server = serve(tmp)
-        for name, url in (('opera', f'https://{OPERA_CDN}/media/direct/test.crx'),
-                          ('edge', f'https://{EDGE}/extensionwebstorebase/v1/crx?x=test'),
-                          ('installed', f'https://{OTHER}/installed.crx'),
-                          ('other', f'https://{OTHER}/other.crx')):
+        http_server = serve()
+        for name, url in (('opera', OPERA_PACKAGE),
+                          ('edge', EDGE_PACKAGE),
+                          ('installed', INSTALLED_CRX),
+                          ('other', f'https://{OTHER}/other-{RUN}.crx')):
             key, public_key = new_key(tmp, name)
             ids[name] = extension_id(public_key)
             server.crx_files[url] = crx(key, public_key, f'Off-store test {name}')
         _, installer_key = new_key(tmp, 'installer')
         installer_id = extension_id(installer_key)
+        shell(f'rm -rf {INSTALLER}')  # adb push puts a folder inside one that's there
         adb('push', str(installer_extension(tmp / 'installer', installer_key)), INSTALLER)
         port = server.server_address[1]
-        adb('reverse', f'tcp:{port}', f'tcp:{port}')
-        rules = ','.join(f'MAP {host} 127.0.0.1:{port}' for host in HOSTS)
+        http_port = http_server.server_address[1]
+        for forwarded in (port, http_port):
+            adb('reverse', f'tcp:{forwarded}', f'tcp:{forwarded}')
+        rules = ','.join([f'MAP {host} 127.0.0.1:{port}' for host in HOSTS]
+                         + [f'MAP {EDGE_CDN} 127.0.0.1:{http_port}'])
         (tmp / 'command-line').write_text(f'_ --host-resolver-rules="{rules}"'
                                           f' --ignore-certificate-errors-spki-list={spki}'
                                           f' --load-extension={INSTALLER}\n')
@@ -289,11 +316,14 @@ def main():
                 except AssertionError as error:
                     failures += 1
                     print(f'FAIL: {name}: {error}')
+                    shell('input keyevent KEYCODE_BACK')  # a dialog that it left
         finally:
-            shell(f'rm -rf {COMMAND_LINE} {INSTALLER}')
+            shell(f'rm -rf {COMMAND_LINE} {INSTALLER} {DOWNLOADS}/*{RUN}*')
             shell(f'am force-stop {PACKAGE}')
-            adb('reverse', '--remove', f'tcp:{port}')
+            for forwarded in (port, http_port):
+                adb('reverse', '--remove', f'tcp:{forwarded}')
             server.shutdown()
+            http_server.shutdown()
     print(f'{len(runs) - failures} of {len(runs)} passed')
     sys.exit(1 if failures else 0)
 
