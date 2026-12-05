@@ -56,6 +56,11 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
     private final SettableMonotonicObservableSupplier<String> mPageTitle =
             ObservableSuppliers.createMonotonic();
     private int mPage = WELCOME;
+    // The saved server that last answered Test: while a row goes through the server, the traffic
+    // page goes on only with one, as oganesson's setup does.
+    private String mAnsweredServer = "";
+    // Whether the user left the page since it was built.
+    private boolean mLeft;
 
     /**
      * For the tabbed activity's startup (setup.patch). --disable-fre skips it, as --no-first-run
@@ -87,11 +92,18 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
     }
 
     @Override
+    public void onPause() {
+        super.onPause();
+        mLeft = true;
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
         // Back from Browser traffic's rows, or from Extensions, where uBlock Origin may have been
         // turned on or off.
-        if (mPage == TRAFFIC) showPage();
+        if (mLeft && mPage == TRAFFIC) showPage();
+        mLeft = false;
     }
 
     private void go(int page) {
@@ -160,18 +172,27 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
         rows.setTitle("Choose each row");
         rows.setSummary("Custom: what each kind of download does, and which way it goes.");
         rows.setFragment(BrowserTrafficSettings.class.getName());
+        rows.getExtras().putBoolean(BrowserTrafficSettings.FROM_SETUP, true);
         screen.addPreference(rows);
 
-        int current = BrowserTrafficBridgeJni.get().getPreset();
-        if (current == BrowserTrafficBridge.PRESET_THROUGH_SERVER) {
+        // Through my server, or rows of Custom through it.
+        if (needsServer()) {
             EditTextPreference server =
                     BrowserTrafficSettings.createServerPreference(context, this::showPage);
-            ChromeBasePreference test = BrowserTrafficSettings.createTestPreference(context);
+            ChromeBasePreference test =
+                    BrowserTrafficSettings.createTestPreference(
+                            context,
+                            answered -> {
+                                mAnsweredServer =
+                                        answered ? BrowserTrafficBridgeJni.get().getServer() : "";
+                                if (answered && isAdded()) showPage();
+                            });
             BrowserTrafficSettings.refreshServer(server, test);
+            if (serverAnswered()) test.setSummary("Server answered.");
             screen.addPreference(server);
             screen.addPreference(test);
         }
-        if (current == BrowserTrafficBridge.PRESET_SHUT_IN) {
+        if (BrowserTrafficBridgeJni.get().getPreset() == BrowserTrafficBridge.PRESET_SHUT_IN) {
             screen.addPreference(
                     new UpdateListsPreference(
                             context, getProfile(), "Update uBlock Origin's filter lists"));
@@ -189,9 +210,26 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
         ChromeBasePreferenceCategory footer =
                 new ChromeBasePreferenceCategory(screen.getContext(), null);
         screen.addPreference(footer);
-        if (mPage < LAST) addButton(footer, "Next", null, () -> go(mPage + 1));
-        addButton(footer, "Keep these choices and finish", null, this::finish);
+        boolean blocked = mPage == TRAFFIC && needsServer() && !serverAnswered();
+        if (mPage < LAST) {
+            String note = blocked ? "Test the server to continue." : null;
+            addButton(footer, "Next", note, () -> go(mPage + 1)).setEnabled(!blocked);
+        }
+        addButton(footer, "Keep these choices and finish", null, this::finish)
+                .setEnabled(!blocked);
         addButton(footer, "Back", null, () -> go(mPage - 1));
+    }
+
+    private static boolean needsServer() {
+        for (int row : BrowserTrafficBridgeJni.get().getShownRows()) {
+            if (BrowserTrafficBridgeJni.get().isProxied(row)) return true;
+        }
+        return false;
+    }
+
+    private boolean serverAnswered() {
+        String server = BrowserTrafficBridgeJni.get().getServer();
+        return !server.isEmpty() && server.equals(mAnsweredServer);
     }
 
     private void useDefaults() {
@@ -225,7 +263,7 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
         screen.addPreference(message);
     }
 
-    private static void addButton(
+    private static ChromeBasePreference addButton(
             PreferenceGroup group, String title, @Nullable String summary, Runnable action) {
         ChromeBasePreference button = new ChromeBasePreference(group.getContext());
         button.setTitle(title);
@@ -236,6 +274,7 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
                     return true;
                 });
         group.addPreference(button);
+        return button;
     }
 
     @Override

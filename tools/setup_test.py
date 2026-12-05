@@ -11,22 +11,25 @@ profile, and finishes setup in one of its three ways.
   regular tab.
   A profile that never finished setup, with browser traffic set before (Through
   my server, as an earlier build saved it): setup opens with that preset
-  chosen, and Keep these choices and finish, on its Browser traffic page,
-  finishes it with the preset kept.
+  chosen; Keep these choices and finish, on its Browser traffic page, waits
+  for the server to answer Test, then finishes it with the preset kept.
 
 traffic_test.py checks what the browser downloads before and after. The test
 saves the profile first and puts it back at the end.
 
 Usage: tools/setup_test.py
 """
+import http.server
 import json
+import subprocess
 import sys
+import threading
 import tempfile
 import time
 import urllib.request
 from pathlib import Path
 
-from screenshots import DATA, DEVTOOLS_PORT, PACKAGE, adb, devtools, shell
+from screenshots import ADB, DATA, DEVTOOLS_PORT, PACKAGE, adb, devtools, shell
 from xpi_install_test import shows_text, tap_text, wait_for
 
 BACKUP = '/data/local/tmp/setup-test-profile.tar'
@@ -35,10 +38,12 @@ PREFERENCES = f'{DATA}/app_chrome/Default/Preferences'
 SHARED_PREFS = f'{DATA}/shared_prefs/{PACKAGE}_preferences.xml'
 WELCOME = 'Choose what the browser does by itself'
 ROWS = ('certificates', 'drm', 'extensions', 'content_blocker')
+# The server's port on the device, which adb reverse takes to the host.
+SERVER_PORT = 8126
 # Through my server, as Settings saves it (traffic_test.py's THROUGH_SERVER),
 # before setup existed.
 THROUGH_SERVER = {'browser_traffic': {
-    'server': 'http://localhost:8125',
+    'server': f'http://localhost:{SERVER_PORT}',
     **{row: {'download': 0, 'route': 1} for row in ('certificates', 'extensions', 'content_blocker')},
 }}
 
@@ -162,6 +167,22 @@ def defaults(failures):
           not link_in_incognito('defaults'))
 
 
+def serve_connectivity_check():
+    """helium-services' connectivity check, which Test asks for, on the host,
+    at SERVER_PORT on the device."""
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    adb('reverse', f'tcp:{SERVER_PORT}', f'tcp:{server.server_address[1]}')
+    return server
+
+
 def kept(failures):
     print('an earlier profile: keep these choices and finish', flush=True)
     fresh(THROUGH_SERVER)
@@ -169,11 +190,23 @@ def kept(failures):
     wait_for(lambda: tap_text('Next'), 30, 'Next')
     check(failures, 'its preset is chosen',
           saved(lambda: shows_text('Through my server: '), 'Through my server'))
-    wait_for(lambda: tap_text('Keep these choices and finish'), 30, 'Keep these choices')
-    check(failures, 'finished, with the preset kept', saved(
-        lambda: traffic().get('setup_finished')
-        and traffic().get('content_blocker', {}).get('route') == 1,
-        'Through my server'))
+    tap_text('Keep these choices and finish')
+    time.sleep(5)
+    check(failures, 'it waits for the server to answer Test',
+          shows_text('Test the server to continue.') and not traffic().get('setup_finished'))
+    server = serve_connectivity_check()
+    try:
+        wait_for(lambda: tap_text('Test the server'), 30, 'Test the server')
+        check(failures, 'the server answers',
+              saved(lambda: shows_text('Server answered.'), 'the answer'))
+        wait_for(lambda: tap_text('Keep these choices and finish'), 30, 'Keep these choices')
+        check(failures, 'finished, with the preset kept', saved(
+            lambda: traffic().get('setup_finished')
+            and traffic().get('content_blocker', {}).get('route') == 1,
+            'Through my server'))
+    finally:
+        server.shutdown()
+        subprocess.run([ADB, 'reverse', '--remove', f'tcp:{SERVER_PORT}'], capture_output=True)
 
 
 def main():

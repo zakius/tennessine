@@ -13,6 +13,7 @@ import androidx.preference.EditTextPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceScreen;
 
+import org.chromium.base.Callback;
 import org.chromium.base.supplier.MonotonicObservableSupplier;
 import org.chromium.base.supplier.ObservableSuppliers;
 import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
@@ -39,6 +40,9 @@ import java.util.List;
  */
 @NullMarked
 public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
+    /** An argument: opened from setup, which this page doesn't link back to. */
+    public static final String FROM_SETUP = "from_setup";
+
     private static final String[] PRESETS = {"Direct", "Through my server", "Shut in"};
     private static final String[] PRESET_DESCRIPTIONS = {
         "Everything stays current, straight from each source.",
@@ -121,7 +125,7 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
                 });
         server.addPreference(mHealthCheck);
 
-        mTest = createTestPreference(context);
+        mTest = createTestPreference(context, answered -> {});
         server.addPreference(mTest);
 
         for (int row : BrowserTrafficBridgeJni.get().getShownRows()) addRow(screen, row);
@@ -190,7 +194,11 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
 
     /** Shows the settings as they are now: a change can move the preset or other rows. */
     private void refresh() {
-        mHeld.setVisible(!BrowserTrafficBridgeJni.get().isSetupFinished());
+        // Not under setup's own "Choose each row".
+        Bundle args = getArguments();
+        mHeld.setVisible(
+                !BrowserTrafficBridgeJni.get().isSetupFinished()
+                        && (args == null || !args.getBoolean(FROM_SETUP)));
         mStale.setVisible(BrowserTrafficBridgeJni.get().certificatesStale());
         refreshPreset(mPreset);
         refreshServer(mServer, mTest);
@@ -285,21 +293,23 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
         return server;
     }
 
-    /** "Test the server", for this page and setup. */
-    public static ChromeBasePreference createTestPreference(Context context) {
+    /** "Test the server", for this page and setup. {@code onAnswer} gets whether it answered. */
+    public static ChromeBasePreference createTestPreference(
+            Context context, Callback<Boolean> onAnswer) {
         ChromeBasePreference test = new ChromeBasePreference(context);
         test.setTitle("Test the server");
         test.setOnPreferenceClickListener(
                 pref -> {
                     test.setSummary("Checking…");
                     BrowserTrafficBridgeJni.get().checkServer(
-                            answered ->
-                                    test.setSummary(
-                                            answered
-                                                    ? "Server answered."
-                                                    : "No answer. The address must be https, or"
-                                                            + " http on localhost, and"
-                                                            + " reachable."));
+                            answered -> {
+                                test.setSummary(
+                                        answered
+                                                ? "Server answered."
+                                                : "No answer. The address must be https, or"
+                                                        + " http on localhost, and reachable.");
+                                onAnswer.onResult(answered);
+                            });
                     return true;
                 });
         return test;
