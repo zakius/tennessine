@@ -191,22 +191,17 @@ def set_up(apk):
           ' > /data/local/tmp/chrome-command-line')
     start = f'am start -a android.intent.action.VIEW -d {WIKI}{PAGES[0]} {PACKAGE}'
     shell(start)
-    # uBlock Origin's install, which the extensions scene shows. A download that fails at a cold
-    # start is tried again 30 s later, or only at the next start in builds before that retry.
-    installed = lambda: subprocess.run([ADB, 'shell', f'ls {DATA}/app_chrome/Default/Extensions/{UBLOCK}'],
-                                       capture_output=True).returncode == 0
-    for attempt in range(3):
-        if attempt:
-            shell(f'am force-stop {PACKAGE}')
-            shell(start)
-        deadline = time.time() + 100  # the download and its three retries
-        while time.time() < deadline and not installed():
-            time.sleep(2)
-        if installed():
-            break
-    else:
-        sys.exit('screenshots: uBlock Origin did not install')
-    # The folder comes first; Preferences, which record the install, are saved up to 10 s later.
+    # uBlock Origin, built in, which the extensions scene shows: its background page.
+    def ublock_runs():
+        adb('forward', f'tcp:{DEVTOOLS_PORT}', 'localabstract:chrome_devtools_remote')
+        try:
+            targets = json.loads(urllib.request.urlopen(
+                f'http://127.0.0.1:{DEVTOOLS_PORT}/json/list', timeout=10).read())
+        except OSError:
+            return False
+        return any(t['url'].startswith(f'chrome-extension://{UBLOCK}/') for t in targets)
+    wait(ublock_runs, 60, 'uBlock Origin')
+    # Preferences, which record the first run, are saved up to 10 s later.
     time.sleep(15)
     shell(f'am force-stop {PACKAGE}')
     shell('rm -f /data/local/tmp/chrome-command-line')
