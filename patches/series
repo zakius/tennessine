@@ -176,3 +176,5 @@ patches/tennessine/extensions-ntp-restore.patch
 patches/tennessine/extensions-shared-array-buffer.patch
 # The install dialog under another app's overlay.
 patches/tennessine/extensions-install-dialog-touch.patch
+# Unpacked extensions from phone storage start without reading their files on the UI thread.
+patches/tennessine/extensions-unpacked-storage-startup.patch
