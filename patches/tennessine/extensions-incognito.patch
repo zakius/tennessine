@@ -1,56 +1,38 @@
-# Split mode extensions' incognito background pages start with Android's incognito profile, which
-# has no window of its own to start them (chrome_process_manager_delegate.cc).
+# Split mode extensions' incognito background pages start with the incognito profile and close
+# before it goes (src/chrome/browser/incognito_background_pages), as desktop's
+# ChromeProcessManagerDelegate does from incognito windows; Android builds no such delegate, and
+# its incognito tabs have no window of their own.
 # Our own code, written for tennessine.
---- a/chrome/browser/extensions/chrome_process_manager_delegate.cc
-+++ b/chrome/browser/extensions/chrome_process_manager_delegate.cc
-@@ -6,6 +6,8 @@
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -2021,6 +2021,11 @@
  
- #include "base/check_op.h"
- #include "base/command_line.h"
-+#include "base/functional/bind.h"
-+#include "base/memory/weak_ptr.h"
- #include "build/build_config.h"
- #include "build/chromeos_buildflags.h"
- #include "chrome/browser/browser_process.h"
-@@ -15,6 +17,7 @@
- #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
- #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
- #include "components/user_manager/user_manager.h"
-+#include "extensions/browser/extension_system.h"
- #include "extensions/browser/extensions_browser_client.h"
- #include "extensions/browser/process_manager.h"
- #include "extensions/browser/process_manager_factory.h"
-@@ -29,6 +32,22 @@
+   if (is_android) {
+     sources += [ "chrome_extensions_browser_client_android.cc" ]
++    # tennessine: split mode extensions' background pages in incognito.
++    sources += [
++      "//chrome/browser/incognito_background_pages/incognito_background_pages.cc",
++      "//chrome/browser/incognito_background_pages/incognito_background_pages.h",
++    ]
  
- namespace extensions {
+     deps += [
+       "//chrome/browser/profiles",
+--- a/chrome/browser/extensions/chrome_extensions_browser_client_android.cc
++++ b/chrome/browser/extensions/chrome_extensions_browser_client_android.cc
+@@ -9,6 +9,7 @@
  
-+namespace {
-+
-+// tennessine: Android's incognito tabs share the regular profile's window, so
-+// no OnBrowserCreated() starts split mode extensions' incognito background
-+// pages. The incognito profile's creation does, once its observers have run.
-+void CreateIncognitoBackgroundHosts(base::WeakPtr<Profile> profile) {
-+  if (!profile || !profile->IsIncognitoProfile()) {
-+    return;
-+  }
-+  if (ProcessManager* manager = ProcessManager::Get(profile.get())) {
-+    manager->MaybeCreateStartupBackgroundHosts();
-+  }
-+}
-+
-+}  // namespace
-+
- ChromeProcessManagerDelegate::ChromeProcessManagerDelegate() {
-   CHECK(g_browser_process, base::NotFatalUntil::M161);
-   // The profile manager can be null in unit tests.
-@@ -146,6 +165,10 @@ void ChromeProcessManagerDelegate::OnProfileManagerDestroying() {
- void ChromeProcessManagerDelegate::OnOffTheRecordProfileCreated(
-     Profile* off_the_record_profile) {
-   observed_profiles_.AddObservation(off_the_record_profile);
-+  ExtensionSystem::Get(off_the_record_profile)
-+      ->ready()
-+      .Post(FROM_HERE, base::BindOnce(&CreateIncognitoBackgroundHosts,
-+                                      off_the_record_profile->GetWeakPtr()));
+ #include "chrome/browser/extensions/error_console/error_console.h"
+ #include "chrome/browser/extensions/user_script_listener.h"
++#include "chrome/browser/incognito_background_pages/incognito_background_pages.h"
+ #include "chrome/browser/ui/webui/devtools/devtools_ui.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_task_traits.h"
+@@ -69,6 +70,8 @@
+   user_script_listener_ = std::make_unique<UserScriptListener>();
+   // Full safe browsing is not supported so use a stub delegate.
+   safe_browsing_delegate_ = std::make_unique<SafeBrowsingDelegate>();
++  // tennessine: what desktop's ChromeProcessManagerDelegate does for incognito.
++  incognito_background_pages::Start();
  }
  
- void ChromeProcessManagerDelegate::OnProfileWillBeDestroyed(Profile* profile) {
+ void ChromeExtensionsBrowserClient::StartTearDown() {
