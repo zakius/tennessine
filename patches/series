@@ -90,6 +90,8 @@ dubna/patches/no-saved-history.patch
 dubna/patches/app-links.patch
 # A prerendered page's cross-origin iframes wait until it is opened, from dubna.
 dubna/patches/prerender-cross-origin-frames.patch
+# The Autoplay site setting, from dubna (dubna/docs/autoplay.md); its Android page is ours, below.
+dubna/patches/autoplay-setting.patch
 
 # Ours. The list-mode tab switcher and the full URL are Cromite's ideas, not its GPL-3.0 code.
 patches/tennessine/ntp-keeps-toolbar-position.patch
@@ -145,3 +147,10 @@ patches/tennessine/branding.patch
 # Settings > Privacy and security > Browser traffic (src/chrome/browser/browser_traffic/android),
 # and the rows only Android has: DRM's MediaDrm provisioning and uBlock Origin's filter lists.
 patches/tennessine/browser-traffic.patch
+# Settings > Site settings > Autoplay, for dubna's Autoplay setting.
+patches/tennessine/autoplay-settings.patch
+# Video with sound keeps playing in the background, as audio alone does.
+patches/tennessine/background-playback.patch
+# Settings > Privacy and security > Close tabs on exit (src/chrome/browser/clear_on_exit), and Exit
+# in the app menu. Last: its hunks sit beside the app icon's and Browser traffic's.
+patches/tennessine/close-tabs-on-exit.patch

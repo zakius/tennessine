@@ -17,8 +17,9 @@ then installs NEW_APK over it:
   Turned off: it stays off.
   Removed: it stays removed.
 
-The test saves the profile first and puts it back at the end. It leaves NEW_APK
-installed, or the installed build if none is given.
+The test saves the profile first and puts it back at the end. It grants the
+browser the notification permission. It leaves NEW_APK installed, or the
+installed build if none is given.
 
 Usage: tools/ublock_test.py [OLD_APK NEW_APK]
 """
@@ -225,6 +226,8 @@ def main():
     if args.apks:
         adb('install', '-r', args.apks[1])
     stop()
+    # Without it, a fresh profile asks for it in a sheet that hides the Remove dialog.
+    shell(f'pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS')
     shell(f'tar -C {DATA} -cf {BACKUP} .')
     failures = []
     try:

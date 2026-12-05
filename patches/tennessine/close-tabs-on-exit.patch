@@ -1,0 +1,122 @@
+# Privacy > Close tabs on exit (src/chrome/browser/clear_on_exit): its library joins chrome_java,
+# its switch goes beside the history switches, the browser process reads how the last one with a
+# window ended as it starts, a window opening after a quit skips restoring tabs
+# (ChromeSwitches.NO_RESTORE_STATE's path), and the app menu gets Exit, which quits at once.
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
+@@ -98,6 +98,8 @@ public class ChromeApplicationImpl extends SplitCompatApplication.Impl {
+         }
+ 
+         BrowserExitReasonTracker.onBrowserProcessCreated();
++        // tennessine: Close tabs on exit reads how the last process with a window ended.
++        org.chromium.chrome.browser.clear_on_exit.ClearOnExit.onBrowserProcessCreated();
+     }
+ 
+     @Override
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -2661,6 +2661,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+ 
+             boolean noRestoreState =
+                     CommandLine.getInstance().hasSwitch(ChromeSwitches.NO_RESTORE_STATE);
++            // tennessine: Close tabs on exit.
++            noRestoreState |=
++                    org.chromium.chrome.browser.clear_on_exit.ClearOnExit.shouldCloseTabs(
++                            this, getSavedInstanceState() != null, TABBED_MODE_COMPONENT_NAMES);
+             boolean shouldShowNtpAsHomeSurfaceAtStartup = false;
+             final AtomicBoolean isActiveUrlNtp = new AtomicBoolean(false);
+             if (noRestoreState) {
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
+@@ -3126,6 +3126,13 @@ public abstract class ChromeActivity extends AsyncInitializationActivity
+             return ConfirmQuitHelper.getInstance().handleQuitRequest(this);
+         }
+ 
++        // tennessine: Exit in the app menu quits at once.
++        if (id == R.id.quit_chrome) {
++            org.chromium.chrome.browser.lifetime.ApplicationLifetime.terminate(
++                    /* restart= */ false);
++            return true;
++        }
++
+         final Tab currentTab = getActivityTab();
+ 
+         if (id == R.id.help_id) {
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+@@ -154,6 +154,9 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+         }
+         org.chromium.chrome.browser.history_saving.HistorySavingSwitches.addTo(
+                 getPreferenceScreen(), getProfile(), historySavingOrder);
++        // tennessine: Close tabs on exit, with them. Its title sorts it before theirs.
++        org.chromium.chrome.browser.clear_on_exit.ClearOnExit.addSwitchTo(
++                getPreferenceScreen(), historySavingOrder);
+ 
+         Preference privacyGuidePreference = findPreference(PREF_PRIVACY_GUIDE);
+         // Record the launch of PG from the S&P link-row entry point
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -551,6 +551,7 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+ 
+         // Settings
+         modelList.add(buildSettingsItem());
++        modelList.add(buildExitItem()); // tennessine
+ 
+         // NTP Customizations
+         if (mMoreToolsItemBuilder.shouldShowNtpCustomizations(currentTab)) {
+@@ -747,6 +748,7 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+ 
+         // Settings
+         modelList.add(buildSettingsItem());
++        modelList.add(buildExitItem()); // tennessine
+ 
+         // Help
+         modelList.add(buildHelpParentItem());
+@@ -808,6 +810,7 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         if (shouldShowSelectTabsItem()) modelList.add(buildSelectTabsItem());
+         if (shouldShowQuickDeleteItem()) modelList.add(buildQuickDeleteItem());
+         modelList.add(buildSettingsItem());
++        modelList.add(buildExitItem()); // tennessine
+     }
+ 
+     private void populateTabletEmptyModeMenu(MVCListAdapter.ModelList modelList) {
+@@ -1376,6 +1379,21 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+                         isMenuIconAtStart()));
+     }
+ 
++    // tennessine: Exit, which quits (ChromeActivity), for Close tabs on exit.
++    private ListItem buildExitItem() {
++        return new ListItem(
++                AppMenuHandler.AppMenuItemType.STANDARD,
++                AppMenuItemUtils.buildModelForStandardMenuItem(
++                        mContext,
++                        getAppMenuItemTheme(),
++                        R.id.quit_chrome,
++                        R.string.menu_exit,
++                        shouldShowIconBeforeItem()
++                                ? R.drawable.ic_exit_to_app_white_24dp
++                                : Resources.ID_NULL,
++                        isMenuIconAtStart()));
++    }
++
+     @Contract("null -> false")
+     private boolean shouldShowListenToFeedItem(@Nullable Tab currentTab) {
+         if (currentTab == null
+--- a/chrome/android/tennessine_java.gni
++++ b/chrome/android/tennessine_java.gni
+@@ -21,4 +21,5 @@ tennessine_java_deps = [
+   "//chrome/browser/address_bar_layout/android:java",
+   "//chrome/browser/history_saving/android:java",
+   "//chrome/browser/app_icon/android:java",
++  "//chrome/browser/clear_on_exit/android:java",
+ ]
+--- a/chrome/browser/ui/android/strings/tennessine_strings.grdp
++++ b/chrome/browser/ui/android/strings/tennessine_strings.grdp
+@@ -50,4 +50,7 @@
+   <message name="IDS_BROWSER_TRAFFIC_SETTINGS_SUMMARY" desc="Settings, Privacy and security: summary under Browser traffic.">
+     What the browser downloads by itself, and which way it goes
+   </message>
++  <message name="IDS_MENU_EXIT" desc="App menu item that quits the browser. With Close tabs on exit on, the next start opens none of this session's tabs. [CHAR_LIMIT=27]">
++    Exit
++  </message>
+ </grit-part>

@@ -1,0 +1,259 @@
+# Settings > Site settings > Autoplay, for dubna's Autoplay setting (dubna/docs/autoplay.md):
+# AUTOPLAY joins the site settings as a tri-state category, as Protected content is, with the three
+# choices on its page and Allow or Block exceptions there and on a site's page.
+--- a/components/browser_ui/site_settings/android/java/res/xml/site_settings_preferences.xml
++++ b/components/browser_ui/site_settings/android/java/res/xml/site_settings_preferences.xml
+@@ -130,6 +130,10 @@ The order of the following items is from: http://crbug.com/610358.
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
+         android:fragment="org.chromium.components.browser_ui.site_settings.SingleCategorySettings"
+         android:key="sound" />
++    <!-- tennessine: Autoplay -->
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
++        android:fragment="org.chromium.components.browser_ui.site_settings.SingleCategorySettings"
++        android:key="autoplay" />
+     <!-- Ads -->
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
+         android:fragment="org.chromium.components.browser_ui.site_settings.SingleCategorySettings"
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/ContentSettingsResources.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/ContentSettingsResources.java
+@@ -635,6 +635,21 @@ public class ContentSettingsResources {
+                         .setDisabledDescriptionText(
+                                 R.string.website_settings_sound_block_description);
+ 
++            // tennessine: dubna's Autoplay setting, a tri-state one: Allow audio and video, Block
++            // audio (ASK), Block audio and video.
++            case ContentSettingsType.AUTOPLAY:
++                return new ResourceItem(
++                        R.drawable.ic_play_arrow_white_24dp,
++                        R.string.autoplay_permission_title,
++                        ContentSetting.ALLOW,
++                        ContentSetting.BLOCK,
++                        R.string.website_settings_autoplay_allow,
++                        R.string.website_settings_autoplay_block,
++                        0,
++                        R.drawable.ic_videocam_off_white_24dp,
++                        R.string.website_settings_autoplay_allow,
++                        R.string.website_settings_autoplay_block);
++
+             case ContentSettingsType.STORAGE_ACCESS:
+                 return new ResourceItem(
+                         R.drawable.ic_storage_access_24,
+@@ -1064,6 +1079,12 @@ public class ContentSettingsResources {
+                 R.string.website_settings_protected_content_ask,
+                 R.string.website_settings_protected_content_block
+             };
++        } else if (contentType == ContentSettingsType.AUTOPLAY) { // tennessine
++            return new int[] {
++                R.string.website_settings_autoplay_allow,
++                R.string.website_settings_autoplay_block_audio,
++                R.string.website_settings_autoplay_block
++            };
+         } else if (contentType == ContentSettingsType.SENSORS) {
+             if (DeviceFeatureMap.isEnabled(
+                     DeviceFeatureList.SENSORS_ALLOW_ASK_BLOCK_PERMISSION_MODEL)) {
+@@ -1097,6 +1118,12 @@ public class ContentSettingsResources {
+             return new int[] {
+                 R.drawable.live_tv_24px, R.drawable.tv_24px, R.drawable.tv_off_24px,
+             };
++        } else if (contentType == ContentSettingsType.AUTOPLAY) { // tennessine
++            return new int[] {
++                R.drawable.ic_play_arrow_white_24dp,
++                R.drawable.ic_volume_off_fill_24dp,
++                R.drawable.ic_videocam_off_white_24dp
++            };
+         } else if (contentType == ContentSettingsType.SENSORS) {
+             return new int[] {
+                 R.drawable.settings_sensors,
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleCategorySettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleCategorySettings.java
+@@ -813,6 +813,15 @@ public class SingleCategorySettings extends BaseSiteSettingsFragment
+                 browserContextHandle, mCategory.getContentSettingsType());
+     }
+ 
++    // tennessine: an Autoplay exception blocks when the default allows, and allows otherwise.
++    private @ContentSetting int autoplayExceptionSetting() {
++        return WebsitePreferenceBridge.getDefaultContentSetting(
++                                getBrowserContextHandle(), ContentSettingsType.AUTOPLAY)
++                        == ContentSetting.ALLOW
++                ? ContentSetting.BLOCK
++                : ContentSetting.ALLOW;
++    }
++
+     private int getAddExceptionDialogMessageResourceId() {
+         switch (mCategory.getType()) {
+             case SiteSettingsCategory.Type.AUTOMATIC_DOWNLOADS:
+@@ -831,6 +840,10 @@ public class SingleCategorySettings extends BaseSiteSettingsFragment
+                 return isCategoryEnabled()
+                         ? R.string.website_settings_add_site_description_sound_block
+                         : R.string.website_settings_add_site_description_sound_allow;
++            case SiteSettingsCategory.Type.AUTOPLAY: // tennessine
++                return autoplayExceptionSetting() == ContentSetting.BLOCK
++                        ? R.string.website_settings_add_site_description_autoplay_block
++                        : R.string.website_settings_add_site_description_autoplay_allow;
+             case SiteSettingsCategory.Type.SITE_DATA:
+                 return isCategoryEnabled()
+                         ? R.string.website_settings_site_data_page_add_block_exception_description
+@@ -902,6 +915,13 @@ public class SingleCategorySettings extends BaseSiteSettingsFragment
+                                 : ContentSetting.ALLOW;
+                 break;
+             case GlobalToggleLayout.TRI_STATE_TOGGLE:
++                // tennessine: Autoplay's default can be ASK, and isCategoryEnabled() asserts on
++                // tri-state types.
++                if (mCategory.getType() == SiteSettingsCategory.Type.AUTOPLAY) {
++                    setting = autoplayExceptionSetting();
++                    break;
++                }
++                // fall through
+             case GlobalToggleLayout.BINARY_TOGGLE:
+             case GlobalToggleLayout.BINARY_RADIO_BUTTON:
+                 setting =
+@@ -954,6 +974,7 @@ public class SingleCategorySettings extends BaseSiteSettingsFragment
+ 
+         switch (mCategory.getType()) {
+             case SiteSettingsCategory.Type.SOUND:
++            case SiteSettingsCategory.Type.AUTOPLAY: // tennessine
+             case SiteSettingsCategory.Type.JAVASCRIPT:
+             case SiteSettingsCategory.Type.SITE_DATA:
+             case SiteSettingsCategory.Type.FEDERATED_IDENTITY_API:
+@@ -1238,6 +1259,8 @@ public class SingleCategorySettings extends BaseSiteSettingsFragment
+             case SiteSettingsCategory.Type.ADS -> R.string.website_settings_ads_page_description;
+             case SiteSettingsCategory.Type.SOUND ->
+                     R.string.website_settings_sound_page_description;
++            case SiteSettingsCategory.Type.AUTOPLAY -> // tennessine
++                    R.string.website_settings_autoplay_page_description;
+             case SiteSettingsCategory.Type.FEDERATED_IDENTITY_API ->
+                     R.string.website_settings_federated_identity_page_description;
+             case SiteSettingsCategory.Type.REQUEST_DESKTOP_SITE ->
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
+@@ -172,6 +172,8 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
+                 return "popup_permission_list";
+             case ContentSettingsType.SOUND:
+                 return "sound_permission_list";
++            case ContentSettingsType.AUTOPLAY: // tennessine
++                return "autoplay_permission_list";
+             case ContentSettingsType.AR:
+                 return "ar_permission_list";
+             case ContentSettingsType.MEDIASTREAM_CAMERA:
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettings.java
+@@ -172,6 +172,18 @@ public class SiteSettings extends BaseSiteSettingsFragment
+                 p.setSummary(ContentSettingsResources.getAutoDarkWebContentListSummary(checked));
+             } else if (Type.JAVASCRIPT_OPTIMIZER == prefCategory) {
+                 p.setSummary(ContentSettingsResources.getJavascriptOptimizerListSummary(checked));
++            } else if (Type.AUTOPLAY == prefCategory) {
++                // tennessine: the choice's name, as "Allowed" or "Ask first" would mislead.
++                int[] choices =
++                        assumeNonNull(
++                                ContentSettingsResources.getTriStateSettingDescriptionIDs(
++                                        contentType));
++                p.setSummary(
++                        switch (setting) {
++                            case ContentSetting.ALLOW -> choices[0];
++                            case ContentSetting.ASK -> choices[1];
++                            default -> choices[2];
++                        });
+             } else if (Type.ZOOM == prefCategory) {
+                 // Don't want to set a summary for Zoom because we don't want any message to display
+                 // under the Zoom row on site settings.
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsCategory.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsCategory.java
+@@ -83,6 +83,7 @@ public class SiteSettingsCategory {
+         Type.LOCAL_NETWORK,
+         Type.LOOPBACK_NETWORK,
+         Type.HID_DEVICES,
++        Type.AUTOPLAY, // tennessine
+         Type.NUM_ENTRIES
+     })
+     @Retention(RetentionPolicy.SOURCE)
+@@ -128,9 +129,11 @@ public class SiteSettingsCategory {
+         int LOCAL_NETWORK = 36;
+         int LOOPBACK_NETWORK = 37;
+         int HID_DEVICES = 38;
++        // tennessine: dubna's Autoplay setting.
++        int AUTOPLAY = 39;
+ 
+         /** Number of handled categories used for calculating array sizes. */
+-        int NUM_ENTRIES = 39;
++        int NUM_ENTRIES = 40;
+     }
+ 
+     private final BrowserContextHandle mBrowserContextHandle;
+@@ -298,6 +301,8 @@ public class SiteSettingsCategory {
+                 return ContentSettingsType.SERIAL_GUARD;
+             case Type.HID_DEVICES:
+                 return ContentSettingsType.HID_GUARD;
++            case Type.AUTOPLAY: // tennessine
++                return ContentSettingsType.AUTOPLAY;
+             case Type.STORAGE_ACCESS:
+                 return ContentSettingsType.STORAGE_ACCESS;
+             case Type.SOUND:
+@@ -400,6 +405,8 @@ public class SiteSettingsCategory {
+                 return "serial_port";
+             case Type.HID_DEVICES:
+                 return "hid_devices";
++            case Type.AUTOPLAY: // tennessine
++                return "autoplay";
+             case Type.STORAGE_ACCESS:
+                 return "storage_access";
+             case Type.SOUND:
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsUtil.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsUtil.java
+@@ -39,6 +39,7 @@ public class SiteSettingsUtil {
+         ContentSettingsType.AUTOMATIC_DOWNLOADS,
+         ContentSettingsType.PROTECTED_MEDIA_IDENTIFIER,
+         ContentSettingsType.SOUND,
++        ContentSettingsType.AUTOPLAY, // tennessine
+         ContentSettingsType.MIDI_SYSEX,
+         ContentSettingsType.CLIPBOARD_READ_WRITE,
+         ContentSettingsType.NFC,
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/WebsitePermissionsFetcher.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/WebsitePermissionsFetcher.java
+@@ -104,6 +104,7 @@ public class WebsitePermissionsFetcher {
+             case ContentSettingsType.POPUPS:
+             case ContentSettingsType.REQUEST_DESKTOP_SITE:
+             case ContentSettingsType.SOUND:
++            case ContentSettingsType.AUTOPLAY: // tennessine
+                 return WebsitePermissionsType.CONTENT_SETTING_EXCEPTION;
+             case ContentSettingsType.AR:
+             case ContentSettingsType.AUTO_PICTURE_IN_PICTURE:
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/WebsitePreferenceBridge.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/WebsitePreferenceBridge.java
+@@ -321,6 +321,7 @@ public class WebsitePreferenceBridge {
+             @ContentSettingsType.EnumType int contentSettingsType) {
+         switch (contentSettingsType) {
+             case ContentSettingsType.PROTECTED_MEDIA_IDENTIFIER:
++            case ContentSettingsType.AUTOPLAY: // tennessine
+                 return true;
+             case ContentSettingsType.SENSORS:
+                 assert FeatureList.isNativeInitialized();
+--- a/components/browser_ui/strings/android/site_settings.grdp
++++ b/components/browser_ui/strings/android/site_settings.grdp
+@@ -1373,4 +1373,27 @@ Advanced Protection controls these Chrome settings:
+   <message name="IDS_PERMISSIONS_MICROPHONE_NOT_ALLOWED_CONFIRMATION_SCREENREADER_ANNOUNCEMENT" is_accessibility_with_no_ui="true" desc="Announcement to screen readers confirming that a microphone permission requested has been denied.">
+     Microphone not allowed
+   </message>
++
++  <!-- tennessine: dubna's Autoplay setting. -->
++  <message name="IDS_AUTOPLAY_PERMISSION_TITLE" desc="Title of the setting that controls whether sites may start playing audio and video by themselves. [CHAR_LIMIT=32]">
++    Autoplay
++  </message>
++  <message name="IDS_WEBSITE_SETTINGS_AUTOPLAY_PAGE_DESCRIPTION" desc="Description at the top of the Autoplay page.">
++    Sites can start playing audio and video when you open them. With Block audio, muted media can play. With Block audio and video, media waits until you tap the page or press play.
++  </message>
++  <message name="IDS_WEBSITE_SETTINGS_AUTOPLAY_ALLOW" desc="Autoplay: the choice that lets sites start any audio and video by themselves.">
++    Allow audio and video
++  </message>
++  <message name="IDS_WEBSITE_SETTINGS_AUTOPLAY_BLOCK_AUDIO" desc="Autoplay: the choice that stops sites from starting media with sound by themselves.">
++    Block audio
++  </message>
++  <message name="IDS_WEBSITE_SETTINGS_AUTOPLAY_BLOCK" desc="Autoplay: the choice that stops sites from starting any audio or video by themselves.">
++    Block audio and video
++  </message>
++  <message name="IDS_WEBSITE_SETTINGS_ADD_SITE_DESCRIPTION_AUTOPLAY_ALLOW" desc="The description in the dialog that adds a site allowed to autoplay.">
++    Allow a specific site to start audio and video by itself.
++  </message>
++  <message name="IDS_WEBSITE_SETTINGS_ADD_SITE_DESCRIPTION_AUTOPLAY_BLOCK" desc="The description in the dialog that adds a site not allowed to autoplay.">
++    Block a specific site from starting audio and video by itself.
++  </message>
+ </grit-part>
