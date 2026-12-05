@@ -3,10 +3,12 @@
 rooted device, with the browser installed there. Each part starts from a fresh
 profile, and finishes setup in one of its three ways.
 
-  Paranoid mode: startup opens setup over the first tab; the button finishes
-  it with Shut in and every privacy opt-in on, and a restart doesn't open it
-  again.
-  Use defaults: finishes it with Direct.
+  Paranoid mode, on a profile that let third-party cookies through: startup
+  opens setup over the first tab; the button finishes it with Shut in and every
+  privacy opt-in on, a restart doesn't open it again, and a link from another
+  app opens in incognito.
+  Use defaults: finishes it with Direct, and a link from another app opens in a
+  regular tab.
   A profile that never finished setup, with browser traffic set before (Through
   my server, as an earlier build saved it): setup opens with that preset
   chosen, and Keep these choices and finish, on its Browser traffic page,
@@ -21,9 +23,10 @@ import json
 import sys
 import tempfile
 import time
+import urllib.request
 from pathlib import Path
 
-from screenshots import DATA, PACKAGE, adb, shell
+from screenshots import DATA, DEVTOOLS_PORT, PACKAGE, adb, devtools, shell
 from xpi_install_test import shows_text, tap_text, wait_for
 
 BACKUP = '/data/local/tmp/setup-test-profile.tar'
@@ -58,17 +61,21 @@ def saved(check, what):
         return False
 
 
-def fresh(local_state=None):
-    """A fresh profile, with LOCAL_STATE written before its first start."""
+def fresh(local_state=None, preferences=None):
+    """A fresh profile, with LOCAL_STATE and PREFERENCES written before its first start."""
     shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete')
-    if local_state:
+    files = {LOCAL_STATE: local_state, PREFERENCES: preferences}
+    if local_state or preferences:
         uid = shell(f'stat -c %u {DATA}').strip()
-        shell(f'mkdir -p -m 771 {DATA}/app_chrome')
+        shell(f'mkdir -p -m 771 {DATA}/app_chrome/Default')
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp, 'Local State')
-            path.write_text(json.dumps(local_state))
-            adb('push', str(path), LOCAL_STATE)
-        shell(f"chmod 600 '{LOCAL_STATE}'; chown -R {uid}:{uid} {DATA}/app_chrome;"
+            for device_path, content in files.items():
+                if content:
+                    path = Path(tmp, 'file.json')
+                    path.write_text(json.dumps(content))
+                    adb('push', str(path), device_path)
+                    shell(f"chmod 600 '{device_path}'")
+        shell(f'chown -R {uid}:{uid} {DATA}/app_chrome;'
               f' chcon -R "$(stat -c %C {DATA})" {DATA}/app_chrome')
     start()
 
@@ -84,6 +91,28 @@ def opens_setup():
         return False
 
 
+def link_in_incognito(tag):
+    """Opens a tab as the browser does (DevTools' /json/new), then a link as another app
+    does (adb's shell); whether the link's page is in another browser context than the
+    tab's: in incognito."""
+    adb('forward', f'tcp:{DEVTOOLS_PORT}', 'localabstract:chrome_devtools_remote')
+    own = f'http://example.com/?own-{tag}'
+    outside = f'http://example.com/?outside-{tag}'
+    request = urllib.request.Request(
+        f'http://127.0.0.1:{DEVTOOLS_PORT}/json/new?{own}', method='PUT')
+    urllib.request.urlopen(request, timeout=10).read()
+    shell(f"am start -a android.intent.action.VIEW -d '{outside}' -p {PACKAGE}")
+
+    def contexts():
+        session = devtools()
+        found = {target['url']: target['browserContextId']
+                 for target in session.call('Target.getTargets')['targetInfos']}
+        session.close()
+        return found if own in found and outside in found else None
+    found = wait_for(contexts, 60, 'both pages')
+    return found[own] != found[outside]
+
+
 def check(failures, what, ok):
     print(f'  {"ok  " if ok else "FAIL"} {what}', flush=True)
     if not ok:
@@ -92,7 +121,8 @@ def check(failures, what, ok):
 
 def paranoid(failures):
     print('paranoid mode', flush=True)
-    fresh()
+    # content_settings::CookieControlsMode::kIncognitoOnly: third-party cookies let through.
+    fresh(preferences={'profile': {'cookie_controls_mode': 2}})
     check(failures, 'startup opens setup', opens_setup())
     check(failures, 'not finished yet', not traffic().get('setup_finished'))
     wait_for(lambda: tap_text('Paranoid mode'), 30, 'Paranoid mode')
@@ -102,13 +132,12 @@ def paranoid(failures):
         'Shut in'))
 
     def privacy():
-        # Missing is the default: Helium's, for cookies, is on.
         prefs = read_json(PREFERENCES)
         return (prefs.get('enable_do_not_track') is True
                 and prefs.get('webrtc', {}).get('ip_handling_policy')
                 == 'default_public_interface_only'
                 # content_settings::CookieControlsMode::kBlockThirdParty
-                and prefs.get('profile', {}).get('cookie_controls_mode', 1) == 1
+                and prefs.get('profile', {}).get('cookie_controls_mode') == 1
                 and 'name="tennessine.outside_links_in_incognito" value="true"'
                 in shell(f"cat '{SHARED_PREFS}'"))
     check(failures, 'every privacy opt-in on', saved(privacy, 'the privacy opt-ins'))
@@ -116,6 +145,7 @@ def paranoid(failures):
     start()
     time.sleep(15)
     check(failures, 'a restart does not open setup again', not shows_text(WELCOME))
+    check(failures, 'a link from another app opens in incognito', link_in_incognito('paranoid'))
 
 
 def defaults(failures):
@@ -128,6 +158,8 @@ def defaults(failures):
         and not any(traffic().get(row, {}).get('download') for row in ROWS)
         and not any(traffic().get(row, {}).get('route') for row in ROWS),
         'Direct'))
+    check(failures, 'a link from another app opens in a regular tab',
+          not link_in_incognito('defaults'))
 
 
 def kept(failures):

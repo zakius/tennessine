@@ -10,7 +10,6 @@ import android.content.Intent;
 import android.provider.Browser;
 
 import org.chromium.base.ContextUtils;
-import org.chromium.base.IntentUtils;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.chrome.browser.IntentHandler;
 import org.chromium.chrome.browser.preferences.Pref;
@@ -135,14 +134,15 @@ public final class PrivacyOptIns {
 
     /**
      * For LaunchIntentDispatcher: {@code intent}, another app's link on its way to the tabbed
-     * activity, opens in a new incognito tab. The tabbed activity opens one only for an intent
-     * from the browser itself, so the intent becomes one.
+     * activity, opens in a new incognito tab. It stays another app's intent, with every check
+     * that brings: the pending incognito URL, which Chromium sets for its own links that may come
+     * back through an app chooser, lets that one URL open in incognito, and the tabbed activity
+     * opens an incognito tab only for the browser's own application id.
      */
     public static void openInIncognito(Intent intent) {
-        intent.putExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB, true);
+        IntentHandler.setPendingIncognitoUrl(intent);
         intent.putExtra(
                 Browser.EXTRA_APPLICATION_ID,
                 ContextUtils.getApplicationContext().getPackageName());
-        IntentUtils.addTrustedIntentExtras(intent);
     }
 }
