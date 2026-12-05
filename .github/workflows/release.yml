@@ -38,7 +38,12 @@ jobs:
       # container, whose name then stops every later build. Under the lock no other build runs,
       # so a container of that name is such a leftover. The emulator can't run the arm64 APK, so
       # the tests take the commit's x86_64 build; a failed test stops the release here.
+      # ANDROID_SERIAL names the release's emulator, which device() starts on the first port:
+      # other sessions' emulators may be attached too, and adb refuses a command for "more
+      # than one device".
       - name: Build and emulator tests
+        env:
+          ANDROID_SERIAL: emulator-5554
         run: cd "$MAIN" && flock "$BUILDS_LOCK" sh -c 'podman rm -f --ignore tennessine-build && ./tennessine.py build --release && ./tennessine.py build x64 && ./tennessine.py test'
       - name: GitHub release
         env:
