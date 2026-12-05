@@ -151,3 +151,6 @@ patches/tennessine/browser-traffic.patch
 patches/tennessine/autoplay-settings.patch
 # Video with sound keeps playing in the background, as audio alone does.
 patches/tennessine/background-playback.patch
+# Settings > Privacy and security > Close tabs on exit (src/chrome/browser/clear_on_exit), and Exit
+# in the app menu. Last: its hunks sit beside the app icon's and Browser traffic's.
+patches/tennessine/close-tabs-on-exit.patch

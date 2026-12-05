@@ -1,0 +1,19 @@
+# Copyright 2026 The tennessine Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Privacy → Close tabs on exit. Joins chrome_java through tennessine_java.gni
+# (tennessine/close-tabs-on-exit.patch, which also adds the hooks).
+
+import("//build/config/android/rules.gni")
+
+android_library("java") {
+  sources = [ "java/src/org/chromium/chrome/browser/clear_on_exit/ClearOnExit.java" ]
+  deps = [
+    "//base:base_java",
+    "//build/android:build_java",
+    "//chrome/browser/lifetime/android:java",
+    "//components/browser_ui/settings/android:java",
+    "//third_party/androidx:androidx_preference_preference_java",
+  ]
+}
