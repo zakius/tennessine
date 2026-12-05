@@ -162,3 +162,7 @@ dubna/patches/hardening.patch
 # Privacy > Hardening, for the opt-ins above (src/chrome/browser/hardening/android); setup has
 # them as its last page.
 patches/tennessine/hardening.patch
+# Extensions as Titanium had them (zakius/tennessine#71), after the patches whose hunks theirs sit
+# beside. Opera's and Edge's add-on stores, and installs that an extension starts
+# (src/chrome/browser/off_store_installs).
+patches/tennessine/extensions-off-store-installs.patch

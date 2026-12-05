@@ -1,0 +1,66 @@
+# Extensions from Opera's and Edge's add-on stores, and those an extension downloads, install
+# after the usual prompt without the Chrome Web Store's signature
+# (src/chrome/browser/off_store_installs): download_crx_util.cc asks it, and the URL loader
+# throttles give Opera's store a desktop Opera's user agent, so it offers "Add to Opera".
+# Our own code, written for tennessine.
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1052,6 +1052,8 @@ source_set("core") {
+     "//chrome/browser/browser_traffic",
+     # tennessine: its Settings page's JNI (BrowserTrafficSettings.java).
+     "//chrome/browser/browser_traffic/android",
++    # tennessine: Opera's add-on store's user agent.
++    "//chrome/browser/off_store_installs",
+     ":active_use_util",
+     ":after_startup_task_utils",
+     ":bad_message",
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -136,6 +136,7 @@
+ #include "chrome/browser/net/profile_network_context_service.h"
+ #include "chrome/browser/net/profile_network_context_service_factory.h"
+ #include "chrome/browser/net/system_network_context_manager.h"
++#include "chrome/browser/off_store_installs/opera_add_ons_user_agent.h"
+ #include "chrome/browser/optimization_guide/optimization_guide_keyed_service.h"
+ #include "chrome/browser/optimization_guide/optimization_guide_keyed_service_factory.h"
+ #include "chrome/browser/payments/payment_request_display_manager_factory.h"
+@@ -6344,6 +6345,11 @@ ChromeContentBrowserClient::CreateURLLoaderThrottles(
+     result.push_back(std::move(glic_throttle));
+   }
+ 
++  if (auto opera_add_ons_throttle =
++          off_store_installs::MaybeCreateOperaAddOnsThrottle(request)) {
++    result.push_back(std::move(opera_add_ons_throttle));
++  }
++
+   return result;
+ }
+ 
+--- a/chrome/browser/download/BUILD.gn
++++ b/chrome/browser/download/BUILD.gn
+@@ -384,6 +384,7 @@ source_set("impl") {
+ 
+   if (enable_extensions_core) {
+     sources += [ "download_crx_util.cc" ]
++    deps += [ "//chrome/browser/off_store_installs" ]
+   }
+ 
+   if (safe_browsing_mode != 0) {
+--- a/chrome/browser/download/download_crx_util.cc
++++ b/chrome/browser/download/download_crx_util.cc
+@@ -13,6 +13,7 @@
+ #include "chrome/browser/extensions/browser_window_util.h"
+ #include "chrome/browser/extensions/extension_install_prompt.h"
+ #include "chrome/browser/extensions/extension_management.h"
++#include "chrome/browser/off_store_installs/off_store_install_sources.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/tab_list/tab_list_interface.h"
+ #include "components/download/public/common/download_item.h"
+@@ -91,6 +92,7 @@ std::unique_ptr<ExtensionInstallPrompt> CreateExtensionInstallPrompt(
+ 
+ bool OffStoreInstallAllowedByPrefs(Profile* profile, const DownloadItem& item) {
+   return g_allow_offstore_install_for_testing ||
++         off_store_installs::IsOffStoreInstallSource(item) ||
+          extensions::ExtensionManagementFactory::GetForBrowserContext(profile)
+              ->IsOffstoreInstallAllowed(item.GetURL(), item.GetReferrerUrl());
+ }
