@@ -141,13 +141,16 @@ def wait(check, timeout, what):
 
 
 def device():
-    """Starts the emulator unless a device is attached; returns its process or None."""
-    if b'\tdevice' in adb('devices'):
+    """Starts the emulator unless its device is attached; returns its process or None.
+    With other emulators attached, ANDROID_SERIAL (emulator-<port>) names this one."""
+    serial = os.environ.get('ANDROID_SERIAL', '')
+    if f'{serial}\tdevice'.encode() in adb('devices'):
         return None
-    emulator = subprocess.Popen(
-        [str(SDK / 'emulator/emulator'), '-avd', 'tennessine', '-no-window', '-no-audio',
-         '-no-boot-anim', '-gpu', 'swiftshader_indirect', '-no-snapshot-save'],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    command = [str(SDK / 'emulator/emulator'), '-avd', 'tennessine', '-no-window', '-no-audio',
+               '-no-boot-anim', '-gpu', 'swiftshader_indirect', '-no-snapshot-save']
+    if serial.startswith('emulator-'):
+        command += ['-port', serial.removeprefix('emulator-')]
+    emulator = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait(lambda: subprocess.run([ADB, 'shell', 'getprop', 'sys.boot_completed'],
                                 capture_output=True).stdout.strip() == b'1', 300, 'the emulator')
     return emulator

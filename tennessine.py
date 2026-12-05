@@ -516,7 +516,8 @@ def test(apk):
         adb('install', '-r', str(apks[0]))
         # The tests that keep the installed profile start with setup finished.
         adb('root')
-        wait(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
+        # adbd restarts as root; wait-for-device waits for this device, not any other.
+        adb('wait-for-device', timeout=60)
         shell(f'am force-stop {PACKAGE}')
         finish_setup()
         for script in sorted((ROOT / 'tools').glob('*_test.py')):
