@@ -174,3 +174,5 @@ patches/tennessine/extensions-settings-overrides.patch
 patches/tennessine/extensions-ntp-restore.patch
 # SharedArrayBuffer in extensions.
 patches/tennessine/extensions-shared-array-buffer.patch
+# The install dialog under another app's overlay.
+patches/tennessine/extensions-install-dialog-touch.patch
