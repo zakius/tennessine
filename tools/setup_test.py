@@ -97,23 +97,26 @@ def opens_setup():
 
 def link_in_incognito(tag):
     """Opens a link as another app does (adb's shell); whether its page is in
-    another browser context than uBlock Origin's background page, which runs in
-    the regular profile: in incognito."""
+    another browser context than uBlock Origin's background page had before the
+    link, the regular profile's: in incognito."""
+    def targets():
+        session = devtools()
+        found = session.call('Target.getTargets')['targetInfos']
+        session.close()
+        return found
+
+    regular = wait_for(
+        lambda: {t['browserContextId'] for t in targets()
+                 if t['url'].startswith(f'chrome-extension://{UBLOCK}/')},
+        60, "uBlock Origin's background page")
     address = f'example.com/?outside-{tag}'
     shell(f"am start -a android.intent.action.VIEW -d 'http://{address}' -p {PACKAGE}")
-
-    def contexts():
-        session = devtools()
-        targets = session.call('Target.getTargets')['targetInfos']
-        session.close()
-        # The browser may upgrade it to https.
-        page = [t['browserContextId'] for t in targets
-                if t['url'] in (f'http://{address}', f'https://{address}')]
-        ublock = [t['browserContextId'] for t in targets
-                  if t['url'].startswith(f'chrome-extension://{UBLOCK}/')]
-        return (page[0], ublock[0]) if page and ublock else None
-    page, ublock = wait_for(contexts, 60, 'the page and uBlock Origin')
-    return page != ublock
+    # The browser may upgrade it to https.
+    page = wait_for(
+        lambda: next((t['browserContextId'] for t in targets()
+                      if t['url'] in (f'http://{address}', f'https://{address}')), None),
+        60, 'the page')
+    return page not in regular
 
 
 def check(failures, what, ok):
