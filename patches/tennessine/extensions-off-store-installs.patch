@@ -3,7 +3,8 @@
 # (src/chrome/browser/off_store_installs): download_crx_util.cc asks it, and the URL loader
 # throttles give Opera's store a desktop Opera's user agent, so it offers "Add to Opera". An
 # extension's download skips the warning for a file that might be harmful, which Android has no
-# tab to show (download_target_determiner.cc).
+# tab to show (download_target_determiner.cc), and its install prompt shows over the active tab,
+# since the extension's background page has no window (download_crx_util.cc).
 # Our own code, written for tennessine.
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
@@ -58,7 +59,19 @@
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/tab_list/tab_list_interface.h"
  #include "components/download/public/common/download_item.h"
-@@ -91,6 +92,7 @@ std::unique_ptr<ExtensionInstallPrompt> CreateExtensionInstallPrompt(
+@@ -64,7 +65,10 @@ std::unique_ptr<ExtensionInstallPrompt>
+   content::WebContents* web_contents =
+       content::DownloadItemUtils::GetWebContents(
+           const_cast<DownloadItem*>(&download_item));
+-  if (!web_contents) {
++  // tennessine: or when the download's page has no window for the prompt,
++  // such as the background page of an extension that called
++  // chrome.downloads.download().
++  if (!web_contents || !web_contents->GetTopLevelNativeWindow()) {
+     BrowserWindowInterface* browser =
+         extensions::browser_window_util::GetLastActiveBrowserWithProfile(
+             *profile, false);
+@@ -91,6 +95,7 @@ std::unique_ptr<ExtensionInstallPrompt>
  
  bool OffStoreInstallAllowedByPrefs(Profile* profile, const DownloadItem& item) {
    return g_allow_offstore_install_for_testing ||
