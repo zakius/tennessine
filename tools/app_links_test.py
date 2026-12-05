@@ -99,7 +99,7 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 def serve(directory):
     handler = functools.partial(QuietHandler, directory=directory)
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), handler)
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -289,7 +289,8 @@ def main():
         Path(tmp, 'manifest.json').write_text(json.dumps(MANIFEST))
         Path(tmp, 'icon.png').write_bytes(icon())
         server = serve(tmp)
-        adb('reverse', f'tcp:{PORT}', f'tcp:{PORT}')
+        # The app's port on the device, to a free one on the host.
+        adb('reverse', f'tcp:{PORT}', f'tcp:{server.server_address[1]}')
         try:
             ids = install_app()
             set_rule(ids)

@@ -373,7 +373,7 @@ def label(paths):
 
 
 def serve_pages():
-    """The local pages on DRM_PORT: the DRM page and the ad page. The server's
+    """The local pages, at DRM_PORT on the device: the DRM page and the ad page. The server's
     `results` lists what the DRM page reported, in order, and its `paths` every
     path asked for."""
     results, paths = [], []
@@ -393,7 +393,7 @@ def serve_pages():
         def log_message(self, *args):
             pass
 
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', DRM_PORT), Handler)
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     server.results, server.paths = results, paths
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
@@ -407,13 +407,13 @@ def ublock_version():
 
 
 def serve_helium_services():
-    """A stand-in for helium-services on SERVER_PORT: its connectivity check,
-    and its uBO list mirror (svc/ubo), which serves a catalog of lists whose
-    addresses are its own, and each list from its sources. Like it, the
-    stand-in fetches them itself, here on the host: the device sees only the
-    server. Paths next to a list's (its !#include files) come from next to its
-    source. Anything else is 404. The server's `paths` lists every path asked
-    for."""
+    """A stand-in for helium-services, at SERVER_PORT on the device: its
+    connectivity check, and its uBO list mirror (svc/ubo), which serves a
+    catalog of lists whose addresses are its own, and each list from its
+    sources. Like it, the stand-in fetches them itself, here on the host: the
+    device sees only the server. Paths next to a list's (its !#include files)
+    come from next to its source. Anything else is 404. The server's `paths`
+    lists every path asked for."""
     base = f'http://localhost:{SERVER_PORT}/ubo/'
     catalog = json.loads(urllib.request.urlopen(CATALOG.format(ublock_version()),
                                                 timeout=30).read())
@@ -469,7 +469,7 @@ def serve_helium_services():
         def log_message(self, *args):
             pass
 
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', SERVER_PORT), Handler)
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     server.paths = paths
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
@@ -675,8 +675,9 @@ def main():
     try:
         pages = serve_pages()
         helium_services = serve_helium_services()
-        for port in (DRM_PORT, SERVER_PORT):
-            adb('reverse', f'tcp:{port}', f'tcp:{port}')
+        # The device's ports, to free ones on the host: another device's run may be on it.
+        for port, server in ((DRM_PORT, pages), (SERVER_PORT, helium_services)):
+            adb('reverse', f'tcp:{port}', f'tcp:{server.server_address[1]}')
         mark_connections(uid, True)
         for name, local_state, url, steps, lists in runs:
             drm = name == 'drm page'
