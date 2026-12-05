@@ -144,13 +144,15 @@ public final class PrivacyOptIns {
      * forwarded}.
      */
     public static Intent forOutsideLink(Intent link, Intent forwarded) {
-        Uri url = link.getData();
+        // The address the tabbed activity would open: a googlechrome:// link's is the web link
+        // it wraps.
+        String url = IntentHandler.getUrlFromIntent(link);
         if (!Intent.ACTION_VIEW.equals(link.getAction())
                 || url == null
-                || !UrlUtilities.isHttpOrHttps(url.toString())) {
+                || !UrlUtilities.isHttpOrHttps(url)) {
             return forwarded;
         }
-        Intent intent = new Intent(Intent.ACTION_VIEW, url);
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
         intent.setComponent(forwarded.getComponent());
         intent.putExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB, true);
         intent.putExtra(
