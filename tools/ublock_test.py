@@ -4,8 +4,12 @@ device, with the browser installed there. Each part starts from a fresh
 profile.
 
   Built in: uBO runs (its background page) and chrome://extensions lists it
-  once, with no Remove: as in Helium, it can be turned off, not removed.
+  once, as installed by default, without Helium's "Helium component" badge,
+  and with no Remove: as in Helium, it can be turned off, not removed.
   Turned off there, it stays off after a restart.
+  Renamed prefs: a profile from a release whose uBO prefs had the tennessine.
+  prefix, and whose user removed the downloaded uBO, gets it back turned off,
+  as before; the values move to the new names.
 
 With OLD_APK and NEW_APK, the update from a build that downloaded uBO on first
 run (tennessine before December 2026; an x86_64 build for the emulator) to
@@ -26,7 +30,9 @@ Usage: tools/ublock_test.py [OLD_APK NEW_APK]
 import argparse
 import json
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 from screenshots import DATA, PACKAGE, UBLOCK, Devtools, adb, finish_setup, shell
 from xpi_install_test import background, tap_text, targets, wait_for
@@ -113,6 +119,14 @@ def located(where):
         return False
 
 
+def eventually(check, what):
+    """Whether CHECK holds within 30 s."""
+    try:
+        return bool(wait_for(check, 30, what))
+    except AssertionError:
+        return False
+
+
 def runs():
     return background(UBLOCK) is not None
 
@@ -164,6 +178,9 @@ def built_in(failures):
     check(failures, 'built in', located(COMPONENT))
     check(failures, 'chrome://extensions has no Remove for it',
           entries[0].get('mustRemainInstalled') is True)
+    check(failures, "installed by default, without Helium's badge",
+          entries[0].get('location') == 'INSTALLED_BY_DEFAULT'
+          and 'locationText' not in entries[0])
     check(failures, 'removing it fails', remove_refused())
     check(failures, 'it still runs', runs())
     turn_off()
@@ -172,6 +189,31 @@ def built_in(failures):
           not runs() and listed()[0]['state'] == 'DISABLED')
     evaluate(extensions_page(), f"chrome.management.setEnabled('{UBLOCK}', true)")
     check(failures, 'turned on again, it runs', bool(wait_for(runs, 30, 'uBO')))
+
+
+def renamed_prefs(failures):
+    print('renamed prefs', flush=True)
+    wipe()
+    # An earlier release's names: it had loaded uBO, which the user then
+    # removed, so the profile has no extension prefs for it.
+    old = {'installed_version': '1.0'}
+    uid = shell(f'stat -c %u {DATA}').strip()
+    shell(f'mkdir -p -m 771 {PROFILE}')
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp, 'Preferences')
+        path.write_text(json.dumps({'tennessine': {'ublock': old}}))
+        adb('push', str(path), f'{PROFILE}/Preferences')
+    shell(f"chmod 600 '{PROFILE}/Preferences'; chown -R {uid}:{uid} {DATA}/app_chrome;"
+          f' chcon -R "$(stat -c %C {DATA})" {DATA}/app_chrome')
+    start()
+    check(failures, 'it comes back turned off', located(COMPONENT)
+          and eventually(lambda: listed()[0]['state'] == 'DISABLED', 'uBO off'))
+
+    def moved():
+        prefs = json.loads(shell(f"cat '{PROFILE}/Preferences'"))
+        return (not prefs.get('tennessine', {}).get('ublock')
+                and prefs.get('ublock', {}).get('installed_version') not in (None, '1.0'))
+    check(failures, 'the prefs have their new names', eventually(moved, 'the new names'))
 
 
 def downloaded(old_apk):
@@ -244,6 +286,7 @@ def main():
     failures = []
     try:
         built_in(failures)
+        renamed_prefs(failures)
         if args.apks:
             migrated(failures, *args.apks)
     finally:
