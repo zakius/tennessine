@@ -15,8 +15,9 @@ first, as it does the first time on the real one, and the test continues to
 the site. Then one that an installer extension, loaded with
 --load-extension, downloads from example.com. Each time it accepts the
 install prompt, waits for the extension's background page and uninstalls it.
-Last, a .crx that a page on example.com links to, which mustn't install: no
-prompt shows. It removes the command line at the end. With APK, it first
+Last, a .crx that a page on example.com links to, which mustn't install: it
+gets the warning for a file that might be harmful, and kept anyway, no prompt
+shows. It removes the command line and the run's downloads at the end. With APK, it first
 installs that build over the installed one (an x86_64 build for the emulator:
 ./tennessine.py build x64).
 
@@ -125,7 +126,7 @@ def link_page(target):
 
 
 class Server(http.server.ThreadingHTTPServer):
-    crx_files = {}  # a .crx's URL: its bytes
+    crx_files = None  # a .crx's URL: its bytes; main() gives both servers one
     opera_user_agents = []  # the User-Agent headers of Opera's store, in order
 
     def handle_error(self, request, client_address):
@@ -258,8 +259,10 @@ def run_installer(installer_id, addon_id):
 
 
 def run_other(addon_id):
-    """A .crx from another site downloads, but doesn't install."""
+    """A .crx from another site gets Chromium's warning for a file that might be
+    harmful, and kept anyway, doesn't install."""
     tap_link(OTHER_LINK)
+    wait_for(lambda: tap_text(r'Download anyway'), 60, "the warning about the .crx")
     time.sleep(15)  # the download, and the prompt it would bring
     assert not shows_text('Add extension'), 'an install prompt for a .crx from example.com'
     assert not background(addon_id), 'the .crx from example.com installed'
@@ -279,6 +282,7 @@ def main():
         ids = {}
         server = serve(tmp)
         http_server = serve()
+        server.crx_files = http_server.crx_files = {}
         for name, url in (('opera', OPERA_PACKAGE),
                           ('edge', EDGE_PACKAGE),
                           ('installed', INSTALLED_CRX),

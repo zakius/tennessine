@@ -5,6 +5,7 @@
 #include "chrome/browser/off_store_installs/off_store_install_sources.h"
 
 #include <optional>
+#include <string_view>
 
 #include "components/download/public/common/download_item.h"
 #include "extensions/common/constants.h"
@@ -16,16 +17,13 @@ namespace off_store_installs {
 
 namespace {
 
-// Where the stores' .crx downloads start: Opera's "Add to Opera" link
-// (addons.opera.com/extensions/download/<name>/) and Edge's package URL
-// (edge.microsoft.com/extensionwebstorebase/v1/crx). Both redirect to a CDN.
-constexpr const char* kStoreHosts[] = {"addons.opera.com",
-                                       "edge.microsoft.com"};
+bool IsHttpsHost(const GURL& url, std::string_view host) {
+  return url.SchemeIs(url::kHttpsScheme) && url.host() == host;
+}
 
-// Edge's CDN, which its package URL redirects to over plain http, such as
+// Edge's CDN, which serves plain http only, such as
 // http://msedgeextensions.f.tlu.dl.delivery.mp.microsoft.com/
-// filestreamingservice/files/<file>. HTTPS-First mode stops the redirect, and
-// its "Continue to site" starts the download again from here.
+// filestreamingservice/files/<file>.
 bool IsEdgeCdnPackage(const GURL& url) {
   return url.SchemeIsHTTPOrHTTPS() &&
          url.host().starts_with("msedgeextensions.") &&
@@ -40,19 +38,21 @@ bool IsOffStoreInstallSource(const download::DownloadItem& item) {
   if (initiator && initiator->scheme() == extensions::kExtensionScheme) {
     return true;
   }
-  const GURL& url = item.GetOriginalUrl();
-  if (IsEdgeCdnPackage(url)) {
-    return true;
+  // A store's download starts at the store and ends at its CDN: Opera's "Add
+  // to Opera" link (addons.opera.com/extensions/download/<name>/) and Edge's
+  // package URL (edge.microsoft.com/extensionwebstorebase/v1/crx) redirect
+  // there.
+  const GURL& start = item.GetOriginalUrl();
+  const GURL& end = item.GetURL();
+  if (IsHttpsHost(start, "addons.opera.com")) {
+    return IsHttpsHost(end, "addons-extensions.operacdn.com");
   }
-  if (!url.SchemeIs(url::kHttpsScheme)) {
-    return false;
+  if (IsHttpsHost(start, "edge.microsoft.com")) {
+    return IsEdgeCdnPackage(end);
   }
-  for (const char* host : kStoreHosts) {
-    if (url.host() == host) {
-      return true;
-    }
-  }
-  return false;
+  // HTTPS-First mode stops the redirect to Edge's CDN, and its "Continue to
+  // site" starts the download again from the CDN.
+  return IsEdgeCdnPackage(start);
 }
 
 }  // namespace off_store_installs

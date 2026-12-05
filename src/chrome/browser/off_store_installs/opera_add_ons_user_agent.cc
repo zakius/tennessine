@@ -14,7 +14,6 @@
 #include "services/network/public/cpp/resource_request.h"
 #include "third_party/blink/public/common/loader/url_loader_throttle.h"
 #include "url/gurl.h"
-#include "url/url_constants.h"
 
 namespace off_store_installs {
 
@@ -44,7 +43,9 @@ class OperaAddOnsThrottle : public blink::URLLoaderThrottle {
 
 std::unique_ptr<blink::URLLoaderThrottle> MaybeCreateOperaAddOnsThrottle(
     const network::ResourceRequest& request) {
-  if (!request.url.SchemeIs(url::kHttpsScheme) ||
+  // http too: HTTPS-First mode's upgrade to https is a redirect, which keeps
+  // the header.
+  if (!request.url.SchemeIsHTTPOrHTTPS() ||
       request.url.host() != kOperaAddOnsHost) {
     return nullptr;
   }
