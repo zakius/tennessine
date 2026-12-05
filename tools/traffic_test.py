@@ -3,26 +3,39 @@
 and security > Browser traffic), on the emulator or a rooted device, with the
 browser installed there. It needs the internet.
 
-Three runs, each on a fresh profile, each with a net log (--log-net-log) and
-about two and a half minutes long: the new tab page, then example.com. The
-second run starts with Browser traffic set to Shut in. The third, on the
-defaults again, opens a page that plays protected media instead.
+Six runs, each on a fresh profile, each with a net log (--log-net-log) and
+about two and a half minutes long: the new tab page, then example.com, then a
+local page with an ad that the filter lists uBlock Origin bundles block (a
+script EasyList blocks by its path). uBO is built in: it must block the ad in
+every run but the DRM one, so the server must not see the ad's request.
 
   Defaults (Direct): the hosts must be the page, the search engine, and what
-  the rows download directly: uBlock Origin from GitHub (tried again 30 s
-  later if it fails) and its filter lists, component updates (certificates),
-  and Chrome Web Store update checks. No Widevine: MediaDrm provisions only
-  once a page asks for DRM.
-  Shut in: only the page and the search engine.
+  the rows download directly: uBlock Origin's filter lists, component updates
+  (certificates), and Chrome Web Store update checks. Nothing from GitHub's
+  releases: uBO is no longer downloaded. No Widevine: MediaDrm provisions
+  only once a page asks for DRM.
+  Shut in: only the page and the search engine. uBO blocks with the lists it
+  bundles and fetches nothing. The browser is in Polish, so uBO also picks
+  Polish lists it doesn't bundle, which must wait.
+  Shut in, lists updated: Shut in, in Polish, and 30 s in, the test taps
+  "Update filter lists now" in Settings > Privacy and security > Browser
+  traffic. Then uBO, and nothing else, fetches its lists, the Polish ones too.
+  Through my server: every row that can goes through a local stand-in for
+  helium-services, reached through `adb reverse`: only the page, the search
+  engine and the server. uBO's catalog of lists and the lists come from the
+  server, which fetches them from their sources as helium-services does.
+  Shut in, server set: Shut in chosen after Through my server, so the routes
+  still go to the server: as Shut in, and uBO asks the server for nothing.
   DRM page: what the defaults allow, and MediaDrm provisioning, which the
-  page's request for Widevine starts. A local page, reached through
-  `adb reverse`, makes a Widevine session and a license request; it must get
-  that far, in the same page, with no reload.
+  page's request for Widevine starts. A local page makes a Widevine session
+  and a license request; it must get that far, in the same page, with no
+  reload.
 
-Every run must get an answer from the page, and the defaults runs from GitHub
-for uBlock Origin and from the component update server for the certificates:
-without them the run proves nothing, or the certificates row never checks. An
-answer is any HTTP response; the test doesn't read it.
+Every run must get an answer from the page, the defaults run from the
+component update server for the certificates, and the runs where uBO updates
+its lists from a list host or the server: without them the run proves
+nothing, or the certificates row never checks. An answer is any HTTP
+response; the test doesn't read it.
 Hosts under qjz9zk, which domain substitution leaves and the browser blocks,
 are listed apart. The net logs and the connections stay in work/traffic-test/.
 
@@ -46,6 +59,8 @@ Usage: tools/traffic_test.py [APK]
 """
 import argparse
 from collections import Counter
+import configparser
+import hashlib
 import http.server
 import ipaddress
 import json
@@ -57,10 +72,11 @@ import threading
 import time
 from pathlib import Path
 import urllib.parse
+import urllib.request
 from urllib.parse import urlsplit
 
-from screenshots import ADB, DATA, PACKAGE, UBLOCK, adb, shell
-from xpi_install_test import wait_for
+from screenshots import ADB, DATA, PACKAGE, SETTINGS, UBLOCK, adb, shell
+from xpi_install_test import shows_text, tap_text, wait_for
 
 # The browser reads it on a userdebug build (AndroidInfo.isDebugAndroid());
 # SELinux keeps apps out of /data/local itself.
@@ -70,7 +86,8 @@ BACKUP = '/data/local/tmp/traffic-test-profile.tar'
 KEEP = Path(__file__).resolve().parent.parent / 'work/traffic-test'
 PAGE = 'example.com'
 # Long enough for the component updater's first check, MediaDrm's
-# pre-provisioning (1 min after startup, if a page ever asked) and uBO's retry.
+# pre-provisioning (1 min after startup, if a page ever asked) and uBO's first
+# list updates.
 RUN_SECONDS = 150
 # The connmark bit of the browser's connections. Android saves its socket
 # marks in the low 20 bits only. The kernel keeps a closed TCP connection at
@@ -87,9 +104,6 @@ FLUSH_SECONDS = 15
 SEARCH_ENGINE = {'duckduckgo.com'}
 # What the rows of the Direct preset download, by host, or by host and path.
 DIRECT = {
-    'github.com': 'uBlock Origin',
-    'objects.githubusercontent.com': 'uBlock Origin',
-    'release-assets.githubusercontent.com': 'uBlock Origin',
     'update.googleapis.com': 'component update checks',
     'dl.google.com': 'component downloads',
     'clients2.google.com': 'Chrome Web Store update checks',
@@ -124,6 +138,11 @@ const pssh = Uint8Array.from(atob(
   }
 })();
 </script>"""
+# The ad: a script that EasyList, which uBO bundles, blocks by its path
+# ("/prebid-library.js"). The page server sees its request if uBO lets it go.
+AD_PATH = '/prebid-library.js'
+AD_PAGE = f'<!doctype html><title>Ad</title><script src="{AD_PATH}"></script>'.encode()
+AD_SECONDS = 75
 # Browser traffic's Shut in preset in Local State (components/browser_traffic):
 # every row downloads on request (1), and the server is checked on request (1).
 SHUT_IN = {'browser_traffic': {
@@ -131,6 +150,31 @@ SHUT_IN = {'browser_traffic': {
     'health_check': 1,
     'chosen': True,
 }}
+# Through my server: every row that can goes through the server (route 1), all
+# automatic. DRM can't.
+SERVER_PORT = 8125
+THROUGH_SERVER = {'browser_traffic': {
+    'server': f'http://localhost:{SERVER_PORT}',
+    **{row: {'download': 0, 'route': 1} for row in ('certificates', 'extensions', 'content_blocker')},
+    'chosen': True,
+}}
+# Shut in chosen after Through my server: the routes stay, downloads on request.
+SHUT_IN_WITH_SERVER = {'browser_traffic': {
+    **THROUGH_SERVER['browser_traffic'],
+    **{row: {'download': 1, 'route': 1} for row in ('certificates', 'extensions', 'content_blocker')},
+    'drm': {'download': 1},
+    'health_check': 1,
+}}
+TRAFFIC_SETTINGS = 'org.chromium.chrome.browser.browser_traffic.BrowserTrafficSettings'
+UPDATE_LISTS = 'Update filter lists now'
+UPDATE_SECONDS = 30
+# The catalog of lists the server stand-in rewrites, as helium-services does
+# with the one of its uBO release: that of the uBO tennessine builds in.
+CATALOG = 'https://raw.githubusercontent.com/imputnet/uBlock/refs/tags/{}/assets/assets.json'
+# The Shut in runs' language (the app's, as Android's per-app language sets it),
+# and the host of a list uBO picks for it that it doesn't bundle (POL-3).
+REGIONAL_LOCALE = 'pl-PL'
+REGIONAL_HOST = 'hole.cert.pl'
 
 
 def hosts_of(net_log):
@@ -197,8 +241,10 @@ def is_widevine(host, paths):
 
 
 def why_allowed(host, paths, defaults, drm):
-    if host in (PAGE, 'localhost'):
+    if host == PAGE:
         return 'the page'
+    if host == 'localhost':
+        return 'the local pages, or the server'
     if host in SEARCH_ENGINE:
         return 'the search engine'
     if is_widevine(host, paths):
@@ -319,37 +365,131 @@ def label(paths):
     shell(f'chcon -R {context} {paths}')
 
 
-def serve_drm_page():
-    """The DRM run's page on DRM_PORT; the server's `results` lists what the
-    page reported, in order."""
-    results = []
+def serve_pages():
+    """The local pages on DRM_PORT: the DRM page and the ad page. The server's
+    `results` lists what the DRM page reported, in order, and its `paths` every
+    path asked for."""
+    results, paths = [], []
+    pages = {'/drm.html': DRM_PAGE, '/ad.html': AD_PAGE}
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             path, _, query = self.path.partition('?')
+            paths.append(path)
             if path == '/result':
                 results.append(urllib.parse.unquote(query))
-            self.send_response(200 if path in ('/drm.html', '/result') else 404)
+            self.send_response(200 if path in (*pages, '/result') else 404)
             self.send_header('Content-Type', 'text/html')
             self.end_headers()
-            if path == '/drm.html':
-                self.wfile.write(DRM_PAGE)
+            self.wfile.write(pages.get(path, b''))
 
         def log_message(self, *args):
             pass
 
     server = http.server.ThreadingHTTPServer(('127.0.0.1', DRM_PORT), Handler)
-    server.results = results
+    server.results, server.paths = results, paths
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
 
-def run(name, local_state, earlier, url):
+def ublock_version():
+    """The uBlock Origin release tennessine builds in (helium/deps.ini)."""
+    deps = configparser.ConfigParser()
+    deps.read(Path(__file__).resolve().parent.parent / 'helium/deps.ini')
+    return deps['ublock_origin']['version']
+
+
+def serve_helium_services():
+    """A stand-in for helium-services on SERVER_PORT: its connectivity check,
+    and its uBO list mirror (svc/ubo), which serves a catalog of lists whose
+    addresses are its own, and each list from its sources. Like it, the
+    stand-in fetches them itself, here on the host: the device sees only the
+    server. Paths next to a list's (its !#include files) come from next to its
+    source. Anything else is 404. The server's `paths` lists every path asked
+    for."""
+    base = f'http://localhost:{SERVER_PORT}/ubo/'
+    catalog = json.loads(urllib.request.urlopen(CATALOG.format(ublock_version()),
+                                                timeout=30).read())
+    sources = {}
+    for asset_id, asset in catalog.items():
+        urls = asset.get('contentURL') or []
+        urls = [urls] if isinstance(urls, str) else urls
+        urls = urls + (asset.pop('cdnURLs', None) or [])
+        asset.pop('patchURLs', None)
+        if asset_id == 'assets.json':
+            asset['contentURL'] = base + 'assets.json'
+            continue
+        remote = [u for u in urls if u.startswith(('http://', 'https://'))]
+        local = [u for u in urls if u.startswith('assets/')]
+        if not remote:
+            continue
+        name = Path(urlsplit(remote[0]).path).name
+        key = f'{asset_id}/{hashlib.sha256(remote[0].encode()).hexdigest()[:16]}/' + (
+            name if name.endswith(('.txt', '.dat')) else 'filters.txt')
+        asset['contentURL'] = [base + key, *local] if local else base + key
+        sources[key] = remote[0]
+    catalog_json = json.dumps(catalog).encode()
+    paths = []
+
+    def source_of(path):
+        if path in sources:
+            return sources[path]
+        folder, _, name = path.rpartition('/')
+        for key, url in sources.items():
+            if key.rpartition('/')[0] == folder:
+                return urllib.parse.urljoin(url, name)
+        return None
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            paths.append(path)
+            body, status = b'', 404
+            if path == '/connectivitycheck':
+                status = 204
+            elif path == '/ubo/assets.json':
+                body, status = catalog_json, 200
+            elif path.startswith('/ubo/') and (url := source_of(path[len('/ubo/'):])):
+                try:
+                    body, status = urllib.request.urlopen(url, timeout=30).read(), 200
+                except OSError:
+                    status = 502
+            self.send_response(status)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', SERVER_PORT), Handler)
+    server.paths = paths
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def update_lists_now():
+    """Taps "Update filter lists now" in Settings > Privacy and security >
+    Browser traffic, the content-blocker row's, scrolling down to it."""
+    shell(f'am start -n {PACKAGE}/{SETTINGS} --es show_fragment {TRAFFIC_SETTINGS}')
+    width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm size')).groups())
+
+    def tapped():
+        if tap_text(UPDATE_LISTS):
+            return True
+        shell(f'input swipe {width // 2} {height * 3 // 4} {width // 2} {height // 4} 300')
+        return False
+
+    wait_for(tapped, 30, UPDATE_LISTS)
+    wait_for(lambda: shows_text('Updating.'), 10, 'the update to start')
+
+
+def run(name, local_state, earlier, url, steps):
     """A fresh profile, with LOCAL_STATE written before its first start, and
-    the browser open for RUN_SECONDS, opening URL after 15 s; returns the net
-    log's text and the browser's connections. EARLIER has the connections
-    already seen, which the kernel still lists for a while; this run's are
-    added to it."""
+    the browser open for RUN_SECONDS, opening URL after 15 s and doing STEPS,
+    {seconds into the run: function}; returns the net log's text and the
+    browser's connections. EARLIER has the connections already seen, which the
+    kernel still lists for a while; this run's are added to it."""
     wipe()
     uid = shell(f'stat -c %u {DATA}').strip()
     shell(f'mkdir -p -m 771 {DATA}/app_chrome {DATA}/cache')
@@ -372,14 +512,14 @@ def run(name, local_state, earlier, url):
     start = time.time()
     # The new tab page first: a fresh profile opens it from the launcher.
     shell(f'monkey -p {PACKAGE} -c android.intent.category.LAUNCHER 1')
-    page_opened = False
+    steps = {15: lambda: open_url(url), **steps}
     while time.time() < start + RUN_SECONDS:
         time.sleep(POLL_SECONDS)
         for connection in tagged_connections() - earlier:
             connections.setdefault(connection, round(time.time() - start))
-        if not page_opened and time.time() >= start + 15:
-            shell(f'am start -a android.intent.action.VIEW -d {url} {PACKAGE}')
-            page_opened = True
+        for seconds in sorted(steps):
+            if time.time() >= start + seconds:
+                steps.pop(seconds)()
     flushed = time.time() + FLUSH_SECONDS
     while time.time() < flushed:
         time.sleep(POLL_SECONDS)
@@ -394,8 +534,19 @@ def run(name, local_state, earlier, url):
     return path.read_text(errors='replace'), connections
 
 
-def check(name, net_log, connections, defaults, drm):
-    """Prints the run's hosts and connections; returns its failures."""
+def set_locale(locale):
+    """The browser's language, '' for the system's."""
+    shell(f'cmd locale set-app-locales {PACKAGE}' + (f' --locales {locale}' if locale else ''))
+
+
+def open_url(url):
+    shell(f'am start -a android.intent.action.VIEW -d {url} {PACKAGE}')
+
+
+def check(name, net_log, connections, defaults, drm, lists):
+    """Prints the run's hosts and connections; returns its failures. LISTS is
+    where uBO may fetch its lists: 'anywhere', 'server' (localhost) or
+    'nowhere'; it must get an answer unless 'nowhere'."""
     seen, ublock, answered = hosts_of(net_log)
     failures = []
     for host in sorted(seen):
@@ -409,9 +560,13 @@ def check(name, net_log, connections, defaults, drm):
         if not what:
             failures.append(f'{name}: {host} {paths}')
     for host in sorted(ublock):
-        print(f'  {"ok  " if defaults else "FAIL"} {host} (uBlock Origin\'s filter lists)')
-        if not defaults:
+        ok = lists == 'anywhere' or lists == 'server' and host == 'localhost'
+        print(f'  {"ok  " if ok else "FAIL"} {host} (uBlock Origin\'s filter lists)')
+        if not ok:
             failures.append(f'{name}: {host}, from uBlock Origin')
+    if lists != 'nowhere' and not ublock & answered:
+        print('  FAIL uBlock Origin got no answer for its lists')
+        failures.append(f'{name}: no lists for uBlock Origin')
     blocked = sorted(h for h in seen if h.endswith('.qjz9zk'))
     if blocked:
         print(f'  blocked in the browser: {", ".join(blocked)}')
@@ -419,7 +574,7 @@ def check(name, net_log, connections, defaults, drm):
     # was cut short, or the browser never got going), or the certificates row
     # never checks.
     expected = (['localhost', WIDEVINE[0]] if drm else [PAGE]) + (
-        ['github.com', 'update.googleapis.com'] if defaults else [])
+        ['update.googleapis.com'] if defaults else [])
     for host in expected:
         if host not in answered:
             print(f'  FAIL {host} never answered a request')
@@ -442,6 +597,44 @@ def check(name, net_log, connections, defaults, drm):
     return failures
 
 
+def check_ad(name, paths):
+    """uBO blocked the ad page's ad: the page server saw the page, not the ad."""
+    if '/ad.html' not in paths:
+        print('  FAIL the ad page never loaded')
+        return [f'{name}: no ad page']
+    if AD_PATH in paths:
+        print(f'  FAIL uBlock Origin let the ad through ({AD_PATH})')
+        return [f'{name}: ad not blocked']
+    print(f'  ok   uBlock Origin blocked the ad ({AD_PATH})')
+    return []
+
+
+def check_server(name, paths):
+    """uBO took its catalog and lists from the server."""
+    lists = sorted({p for p in paths if p.startswith('/ubo/') and p != '/ubo/assets.json'})
+    print(f'  the server served {len(paths)} requests: uBO\'s catalog'
+          f' {"once or more" if "/ubo/assets.json" in paths else "never"},'
+          f' {len(lists)} lists or parts')
+    failures = []
+    if '/ubo/assets.json' not in paths:
+        failures.append(f'{name}: uBO never asked the server for its catalog')
+    if not lists:
+        failures.append(f'{name}: uBO never asked the server for a list')
+    for failure in failures:
+        print(f'  FAIL {failure.split(": ", 1)[1]}')
+    return failures
+
+
+def check_server_unused(name, paths):
+    """uBO asked the server for nothing."""
+    asked = sorted({p for p in paths if p.startswith('/ubo/')})
+    if asked:
+        print(f'  FAIL uBlock Origin asked the server for {", ".join(asked[:3])}')
+        return [f'{name}: uBO asked the server']
+    print('  ok   uBlock Origin asked the server for nothing')
+    return []
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('apk', nargs='?')
@@ -461,30 +654,52 @@ def main():
     failures = []
     uid = shell(f'stat -c %u {DATA}').strip()
     earlier = set()
-    server = None
-    runs = (('defaults', None, f'https://{PAGE}/'),
-            ('shut in', SHUT_IN, f'https://{PAGE}/'),
-            ('drm page', None, f'http://localhost:{DRM_PORT}/drm.html'))
+    pages = helium_services = None
+    ad = {AD_SECONDS: lambda: open_url(f'http://localhost:{DRM_PORT}/ad.html')}
+    # (name, Local State, URL, steps, where uBO may fetch its lists)
+    runs = (('defaults', None, f'https://{PAGE}/', ad, 'anywhere'),
+            ('shut in', SHUT_IN, f'https://{PAGE}/', ad, 'nowhere'),
+            ('shut in, lists updated', SHUT_IN, f'https://{PAGE}/',
+             {UPDATE_SECONDS: update_lists_now, **ad}, 'anywhere'),
+            ('through my server', THROUGH_SERVER, f'https://{PAGE}/', ad, 'server'),
+            ('shut in, server set', SHUT_IN_WITH_SERVER, f'https://{PAGE}/', ad, 'nowhere'),
+            ('drm page', None, f'http://localhost:{DRM_PORT}/drm.html', {}, 'anywhere'))
     try:
-        server = serve_drm_page()
-        adb('reverse', f'tcp:{DRM_PORT}', f'tcp:{DRM_PORT}')
+        pages = serve_pages()
+        helium_services = serve_helium_services()
+        for port in (DRM_PORT, SERVER_PORT):
+            adb('reverse', f'tcp:{port}', f'tcp:{port}')
         mark_connections(uid, True)
-        for name, local_state, url in runs:
+        for name, local_state, url, steps, lists in runs:
             drm = name == 'drm page'
-            net_log, connections = run(name, local_state, earlier, url)
-            failures += check(name, net_log, connections, local_state is None, drm)
-        print(f'drm page: the page reported {server.results}')
-        if 'license request' not in server.results:
+            del pages.paths[:], helium_services.paths[:]
+            set_locale(REGIONAL_LOCALE if local_state is SHUT_IN else '')
+            net_log, connections = run(name, local_state, earlier, url, steps)
+            failures += check(name, net_log, connections, local_state is None, drm, lists)
+            if local_state is SHUT_IN and lists == 'anywhere' and REGIONAL_HOST not in net_log:
+                print(f'  FAIL uBlock Origin never fetched its Polish list ({REGIONAL_HOST})')
+                failures.append(f'{name}: no Polish list')
+            if AD_SECONDS in steps:
+                failures += check_ad(name, pages.paths)
+            if lists == 'server':
+                failures += check_server(name, helium_services.paths)
+            if local_state is SHUT_IN_WITH_SERVER:
+                failures += check_server_unused(name, helium_services.paths)
+        print(f'drm page: the page reported {pages.results}')
+        if 'license request' not in pages.results:
             failures.append('drm page: no license request: MediaDrm not provisioned')
     finally:
         mark_connections(uid, False)
+        set_locale('')
         wipe()
         # As root, tar restores the files' owners too.
         shell(f'rm -f {COMMAND_LINE}; tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')
         label(DATA)
-        if server:
-            server.shutdown()
-        subprocess.run([ADB, 'reverse', '--remove', f'tcp:{DRM_PORT}'], capture_output=True)
+        for server in (pages, helium_services):
+            if server:
+                server.shutdown()
+        for port in (DRM_PORT, SERVER_PORT):
+            subprocess.run([ADB, 'reverse', '--remove', f'tcp:{port}'], capture_output=True)
     print(f'{len(failures)} failed' if failures else 'all passed')
     sys.exit(1 if failures else 0)
 

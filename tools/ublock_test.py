@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""End-to-end test of the built-in uBlock Origin, on the emulator or a rooted
+device, with the browser installed there. Each part starts from a fresh
+profile.
+
+  Built in: uBO runs (its background page) and chrome://extensions lists it
+  once. Turned off there, it stays off after a restart; removed there, it
+  stays removed after a restart, as the copy the browser used to download did.
+
+With OLD_APK and NEW_APK, the update from a build that downloaded uBO on first
+run (tennessine before December 2026; an x86_64 build for the emulator) to
+NEW_APK, which builds it in. Each case installs OLD_APK, lets it download uBO,
+then installs NEW_APK over it:
+
+  Kept: the downloaded copy becomes the built-in one, once: what it stored is
+  still there, and its folder under Extensions goes.
+  Turned off: it stays off.
+  Removed: it stays removed.
+
+The test saves the profile first and puts it back at the end. It leaves NEW_APK
+installed, or the installed build if none is given.
+
+Usage: tools/ublock_test.py [OLD_APK NEW_APK]
+"""
+import argparse
+import json
+import sys
+import time
+
+from screenshots import DATA, PACKAGE, UBLOCK, Devtools, adb, shell
+from xpi_install_test import background, tap_text, targets, wait_for
+
+BACKUP = '/data/local/tmp/ublock-test-profile.tar'
+PROFILE = f'{DATA}/app_chrome/Default'
+# ManifestLocation: what the browser downloaded was kInternal; built in,
+# kComponent.
+INTERNAL, COMPONENT = 1, 5
+MARKER = {'ublockTest': 'kept'}
+
+
+def start():
+    shell(f'monkey -p {PACKAGE} -c android.intent.category.LAUNCHER 1')
+    wait_for(targets, 60, 'DevTools')
+
+
+def stop():
+    shell(f'am force-stop {PACKAGE}')
+
+
+def wipe():
+    """A fresh profile; see traffic_test.py's wipe()."""
+    shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete')
+
+
+def evaluate(target, expression):
+    """EXPRESSION's value in TARGET, awaited, as JSON."""
+    session = Devtools(target['webSocketDebuggerUrl'])
+    try:
+        result = session.call('Runtime.evaluate', expression=expression, awaitPromise=True,
+                              returnByValue=True, userGesture=True)
+    finally:
+        session.close()
+    if 'exceptionDetails' in result:
+        raise AssertionError(f'{expression}: {result["exceptionDetails"]}')
+    return result['result'].get('value')
+
+
+def extensions_page():
+    """chrome://extensions, in the open tab: Android doesn't open chrome://
+    URLs from other apps."""
+    pages = lambda: [t for t in targets() if t['type'] == 'page']
+    extensions = lambda: next((t for t in pages()
+                               if t['url'].startswith('chrome://extensions')), None)
+    if not extensions():
+        session = Devtools(wait_for(pages, 30, 'a tab')[0]['webSocketDebuggerUrl'])
+        try:
+            session.call('Page.navigate', url='chrome://extensions')
+        finally:
+            session.close()
+    page = wait_for(extensions, 30, 'chrome://extensions')
+    # Its scripts set chrome.developerPrivate up as the page loads.
+    wait_for(lambda: evaluate(page, 'document.readyState') == 'complete', 30,
+             'chrome://extensions to load')
+    return page
+
+
+def listed():
+    """uBO's entries on chrome://extensions, as developerPrivate gives them."""
+    infos = evaluate(extensions_page(), 'chrome.developerPrivate.getExtensionsInfo('
+                     '{includeDisabled: true, includeTerminated: true})')
+    return [info for info in infos if info['id'] == UBLOCK]
+
+
+def entry():
+    """uBO's extension prefs as the browser last saved them (it waits up to
+    10 s), None if it has none or hasn't saved any yet."""
+    text = shell(f"cat '{PROFILE}/Preferences' 2>/dev/null || true")
+    prefs = json.loads(text) if text.strip() else {}
+    return prefs.get('extensions', {}).get('settings', {}).get(UBLOCK)
+
+
+def location():
+    return (entry() or {}).get('location')
+
+
+def located(where):
+    """Whether uBO's prefs say WHERE, once the browser saves them."""
+    try:
+        return wait_for(lambda: location() == where, 30, f'location {where}')
+    except AssertionError:
+        return False
+
+
+def runs():
+    return background(UBLOCK) is not None
+
+
+def check(failures, what, ok):
+    print(f'  {"ok  " if ok else "FAIL"} {what}', flush=True)
+    if not ok:
+        failures.append(what)
+
+
+def turn_off():
+    """As chrome://extensions' toggle does, then waits until the browser saves
+    it: the test stops the browser in ways that lose what it hasn't."""
+    evaluate(extensions_page(), f"chrome.management.setEnabled('{UBLOCK}', false)")
+    wait_for(lambda: (entry() or {}).get('disable_reasons'), 30, 'the browser to save it')
+
+
+def remove():
+    """As chrome://extensions' Remove button does, through its dialog, then
+    waits until the browser saves it."""
+    evaluate(extensions_page(), f"void chrome.management.uninstall('{UBLOCK}')")
+    wait_for(lambda: tap_text('Remove'), 30, 'the Remove dialog')
+    wait_for(lambda: not runs(), 30, 'uBO to go')
+    wait_for(lambda: entry() is None, 30, 'the browser to save it')
+
+
+def restart():
+    stop()
+    start()
+    # Long enough for uBO to load, or not.
+    time.sleep(10)
+
+
+def built_in(failures):
+    print('built in', flush=True)
+    wipe()
+    start()
+    check(failures, 'uBO runs on a fresh profile', bool(wait_for(runs, 60, 'uBO')))
+    entries = listed()
+    check(failures, 'chrome://extensions lists it once', len(entries) == 1)
+    check(failures, 'built in', located(COMPONENT))
+    turn_off()
+    restart()
+    check(failures, 'turned off, it stays off after a restart',
+          not runs() and listed()[0]['state'] == 'DISABLED')
+    evaluate(extensions_page(), f"chrome.management.setEnabled('{UBLOCK}', true)")
+    check(failures, 'turned on again, it runs', bool(wait_for(runs, 30, 'uBO')))
+    remove()
+    restart()
+    check(failures, 'removed, it stays removed after a restart', not runs() and not listed())
+
+
+def downloaded(old_apk):
+    """A fresh profile on OLD_APK, which downloads uBO on first run."""
+    adb('install', '-r', '-d', old_apk)
+    wipe()
+    start()
+    wait_for(runs, 120, 'the downloaded uBO')
+    if not located(INTERNAL):
+        raise AssertionError(f'{old_apk} did not download uBO: location {location()}')
+
+
+def update(new_apk):
+    stop()
+    adb('install', '-r', new_apk)
+    start()
+
+
+def migrated(failures, old_apk, new_apk):
+    print('update from the downloaded copy: kept', flush=True)
+    downloaded(old_apk)
+    evaluate(background(UBLOCK), f'chrome.storage.local.set({json.dumps(MARKER)})')
+    update(new_apk)
+    check(failures, 'uBO runs', bool(wait_for(runs, 60, 'uBO')))
+    check(failures, 'built in', located(COMPONENT))
+    check(failures, 'chrome://extensions lists it once', len(listed()) == 1)
+    stored = evaluate(background(UBLOCK), f'chrome.storage.local.get({json.dumps(list(MARKER))})')
+    check(failures, 'what it stored is still there', stored == MARKER)
+    # The garbage collector runs 30 s after startup.
+    gone = lambda: not shell(f"ls '{PROFILE}/Extensions/{UBLOCK}' 2>/dev/null || true").strip()
+    check(failures, 'the downloaded copy\'s folder goes',
+          bool(wait_for(gone, 90, 'the old folder to go')))
+
+    print('update from the downloaded copy: turned off', flush=True)
+    downloaded(old_apk)
+    turn_off()
+    update(new_apk)
+    time.sleep(10)
+    entries = listed()
+    check(failures, 'it stays off', not runs() and len(entries) == 1
+          and entries[0]['state'] == 'DISABLED' and located(COMPONENT))
+
+    print('update from the downloaded copy: removed', flush=True)
+    downloaded(old_apk)
+    remove()
+    update(new_apk)
+    time.sleep(10)
+    check(failures, 'it stays removed', not runs() and not listed())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('apks', nargs='*', metavar='OLD_APK NEW_APK')
+    args = parser.parse_args()
+    if len(args.apks) not in (0, 2):
+        parser.error('give both OLD_APK and NEW_APK, or neither')
+    adb('root')
+    wait_for(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
+    if shell(f'ls {BACKUP} 2>/dev/null || true').strip():
+        sys.exit(f'{BACKUP}: an earlier run stopped before putting the profile back; see'
+                 ' traffic_test.py for how to restore it.')
+    if args.apks:
+        adb('install', '-r', args.apks[1])
+    stop()
+    shell(f'tar -C {DATA} -cf {BACKUP} .')
+    failures = []
+    try:
+        built_in(failures)
+        if args.apks:
+            migrated(failures, *args.apks)
+    finally:
+        if args.apks:
+            stop()
+            adb('install', '-r', args.apks[1])
+        wipe()
+        shell(f'tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')
+        shell(f'chcon -R "$(stat -c %C {DATA})" {DATA}')
+    print(f'{len(failures)} failed' if failures else 'all passed')
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == '__main__':
+    main()
