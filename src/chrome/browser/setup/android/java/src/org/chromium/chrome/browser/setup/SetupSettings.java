@@ -182,10 +182,9 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
             ChromeBasePreference test =
                     BrowserTrafficSettings.createTestPreference(
                             context,
-                            answered -> {
-                                mAnsweredServer =
-                                        answered ? BrowserTrafficBridgeJni.get().getServer() : "";
-                                if (answered && isAdded()) showPage();
+                            answeredServer -> {
+                                mAnsweredServer = answeredServer;
+                                if (serverAnswered() && isAdded()) showPage();
                             });
             BrowserTrafficSettings.refreshServer(server, test);
             if (serverAnswered()) test.setSummary("Server answered.");

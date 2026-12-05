@@ -125,7 +125,7 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
                 });
         server.addPreference(mHealthCheck);
 
-        mTest = createTestPreference(context, answered -> {});
+        mTest = createTestPreference(context, answeredServer -> {});
         server.addPreference(mTest);
 
         for (int row : BrowserTrafficBridgeJni.get().getShownRows()) addRow(screen, row);
@@ -293,14 +293,18 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
         return server;
     }
 
-    /** "Test the server", for this page and setup. {@code onAnswer} gets whether it answered. */
+    /**
+     * "Test the server", for this page and setup. {@code onAnswer} gets the server as it was when
+     * tapped if it answered, and an empty string if it didn't.
+     */
     public static ChromeBasePreference createTestPreference(
-            Context context, Callback<Boolean> onAnswer) {
+            Context context, Callback<String> onAnswer) {
         ChromeBasePreference test = new ChromeBasePreference(context);
         test.setTitle("Test the server");
         test.setOnPreferenceClickListener(
                 pref -> {
                     test.setSummary("Checking…");
+                    String server = BrowserTrafficBridgeJni.get().getServer();
                     BrowserTrafficBridgeJni.get().checkServer(
                             answered -> {
                                 test.setSummary(
@@ -308,7 +312,7 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
                                                 ? "Server answered."
                                                 : "No answer. The address must be https, or"
                                                         + " http on localhost, and reachable.");
-                                onAnswer.onResult(answered);
+                                onAnswer.onResult(answered ? server : "");
                             });
                     return true;
                 });
