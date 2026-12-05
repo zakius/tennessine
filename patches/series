@@ -170,3 +170,5 @@ patches/tennessine/extensions-off-store-installs.patch
 patches/tennessine/extensions-incognito.patch
 # chrome_settings_overrides: search engine and home page (src/chrome/browser/extension_homepage).
 patches/tennessine/extensions-settings-overrides.patch
+# An extension's new tab page in a restored tab.
+patches/tennessine/extensions-ntp-restore.patch
