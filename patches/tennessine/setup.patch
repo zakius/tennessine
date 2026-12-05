@@ -3,7 +3,8 @@
 # dubna's browser traffic holds every row. The tabbed activity opens it at startup until then, and
 # Settings > About runs it again. Settings > Privacy and security gets the two privacy opt-ins it
 # lacks: WebRTC's local IP address, and links from other apps in incognito, which
-# LaunchIntentDispatcher applies, to custom tabs too.
+# LaunchIntentDispatcher applies, to custom tabs too. While a policy turns incognito off, the tabbed
+# activity opens such a link in a regular tab.
 --- a/chrome/android/tennessine_java.gni
 +++ b/chrome/android/tennessine_java.gni
 @@ -13,6 +13,9 @@
@@ -27,6 +28,20 @@
  
              // Observe BOTTOM_BAR_ENABLED when the Settings toggle or the education flow (where
              // tapping "Try it now" in the opt-in dialog enables the bottom bar) can change it, so
+@@ -3233,6 +3235,13 @@
+                 }
+ 
+                 if (!IncognitoUtils.isIncognitoModeEnabled(getOriginalProfile())) {
++                    // tennessine: a link from another app that the user chose to open in
++                    // incognito opens in a regular tab while a policy turns incognito off.
++                    if (org.chromium.chrome.browser.setup.PrivacyOptIns.isOutsideLink(intent)) {
++                        intent.removeExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB);
++                        resultTab = launchIntent(loadUrlParams, externalAppId, true, intent);
++                        break;
++                    }
+                     // The incognito launcher shortcut is manipulated in #onDeferredStartup(),
+                     // so it's possible for a user to invoke the shortcut before it's disabled.
+                     // Quick actions search widget is installed on the home screen and may
 --- a/chrome/android/java/src/org/chromium/chrome/browser/LaunchIntentDispatcher.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/LaunchIntentDispatcher.java
 @@ -60,6 +60,7 @@

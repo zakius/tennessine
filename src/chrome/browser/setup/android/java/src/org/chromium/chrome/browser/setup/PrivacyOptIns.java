@@ -25,7 +25,10 @@ import org.chromium.components.user_prefs.UserPrefs;
  * Setup's privacy opt-ins, which Settings > Privacy and security has too (PrivacyOptInSwitch), as
  * oganesson's. Use defaults resets them; Paranoid mode turns them all on. Third-party cookies are
  * blocked from the start, as in oganesson, from Helium's defaults (modify-default-prefs); the
- * others start off.
+ * others start off. WebRTC's local address stays at Chromium's default, as oganesson's does: here
+ * a page sees it as a random .local name, and its real value only with camera or microphone
+ * access. Hiding it leaves a page no candidate on the local network, so two tabs, or two devices
+ * on one network, connect only through a public address or a relay, often not at all.
  */
 @NullMarked
 public final class PrivacyOptIns {
@@ -45,6 +48,9 @@ public final class PrivacyOptIns {
     // In the app's shared preferences, not the profile's: LaunchIntentDispatcher reads it before
     // the browser's native side may have started.
     private static final String OUTSIDE_LINKS_KEY = "tennessine.outside_links_in_incognito";
+    // Marks forOutsideLink()'s intents for the tabbed activity (isOutsideLink()).
+    private static final String EXTRA_OUTSIDE_LINK =
+            "org.chromium.chrome.browser.setup.OUTSIDE_LINK";
 
     private PrivacyOptIns() {}
 
@@ -66,7 +72,8 @@ public final class PrivacyOptIns {
             case BLOCK_THIRD_PARTY_COOKIES:
                 return "Sites can't use cookies to follow you across other sites.";
             case HIDE_IP_FROM_WEBRTC:
-                return "Video calls and other WebRTC pages see only your public address.";
+                return "Video calls and other WebRTC pages see only your public address. A"
+                        + " call within your local network may then fail to connect.";
             case DO_NOT_TRACK:
                 return "Sites decide what to do with it, and most ignore it.";
             default:
@@ -155,10 +162,20 @@ public final class PrivacyOptIns {
         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
         intent.setComponent(forwarded.getComponent());
         intent.putExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB, true);
+        intent.putExtra(EXTRA_OUTSIDE_LINK, true);
         intent.putExtra(
                 Browser.EXTRA_APPLICATION_ID,
                 ContextUtils.getApplicationContext().getPackageName());
         IntentUtils.addTrustedIntentExtras(intent);
         return intent;
+    }
+
+    /**
+     * For the tabbed activity (setup.patch): whether {@code intent} is a link from another app
+     * that forOutsideLink() sent to incognito. While a policy turns incognito off, it opens in a
+     * regular tab instead, as it would with the opt-in off.
+     */
+    public static boolean isOutsideLink(Intent intent) {
+        return IntentUtils.safeGetBooleanExtra(intent, EXTRA_OUTSIDE_LINK, false);
     }
 }
