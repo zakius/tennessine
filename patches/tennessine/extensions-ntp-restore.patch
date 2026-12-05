@@ -1,0 +1,20 @@
+# A restored tab on the new tab page loads it as a new tab does, not as a web page's link, which
+# Chromium blocks for an extension's new tab page (chrome_url_overrides) as not web accessible.
+# Our own code, written for tennessine.
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabPersistentStoreImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabPersistentStoreImpl.java
+@@ -932,8 +932,12 @@ public class TabPersistentStoreImpl implements TabPersistentStore {
+                 }
+             }
+             LoadUrlParams params = new LoadUrlParams(tabToRestore.url);
+-            params.setIsRendererInitiated(true);
+-            params.setInitiatorOrigin(Origin.createOpaqueOrigin());
++            // tennessine: the new tab page loads as in a new tab, so that an extension's new tab
++            // page (chrome_url_overrides) isn't blocked as a web page's link to the extension.
++            if (!UrlUtilities.isNtpUrl(new GURL(tabToRestore.url))) {
++                params.setIsRendererInitiated(true);
++                params.setInitiatorOrigin(Origin.createOpaqueOrigin());
++            }
+             tab =
+                     tabCreator.createNewTab(
+                             params, TabLaunchType.FROM_RESTORE, /* parent= */ null, restoredIndex);

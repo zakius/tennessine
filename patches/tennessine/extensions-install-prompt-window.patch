@@ -1,0 +1,17 @@
+# An install prompt for a page without a window, such as an extension's background page, finds no
+# window to show in and gives up, instead of reading a pointer that nothing set and crashing
+# (extension_install_prompt_show_params.h).
+# Our own code, written for tennessine.
+--- a/chrome/browser/extensions/extension_install_prompt_show_params.h
++++ b/chrome/browser/extensions/extension_install_prompt_show_params.h
+@@ -71,7 +71,9 @@ class ExtensionInstallPromptShowParams {
+ 
+   // Only one of these will be non-null.
+   base::WeakPtr<content::WebContents> parent_web_contents_;
+-  gfx::NativeWindow parent_window_;
++  // tennessine: null unless set, which GetParentWindow() returns when the
++  // WebContents it was given has no window, such as a background page's.
++  gfx::NativeWindow parent_window_ = gfx::NativeWindow();
+ 
+   // Used to track the parent_window_'s lifetime. We need to explicitly track it
+   // because aura::Window does not expose a WeakPtr like WebContents.

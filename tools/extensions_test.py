@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""End-to-end test of what extensions do on Android as on desktop
+(zakius/tennessine#71), on the emulator or a rooted device, with the browser
+installed there.
+
+Two test extensions load with --load-extension: a split mode one
+("incognito": "split") and one with chrome_url_overrides' new tab page and
+chrome_settings_overrides' search engine and home page. A local HTTPS server,
+which --host-resolver-rules maps example.org to, serves the search engine and
+the home page. The test, with developer mode on, which unpacked extensions
+need:
+- finds SharedArrayBuffer in the split mode extension's background page;
+- searches from the address bar, which must reach the extension's search
+  engine, and taps Home, which must open its home page;
+- opens a new tab, which shows the extension's new tab page, keeps the page
+  at Chromium's "Did you mean to change this page?" if it asks, and restarts
+  the browser: the restored tab shows it again, not an error;
+- lets the split mode extension into incognito, opens an incognito tab after
+  the restart, and finds its incognito background page next to its own;
+  then closes and opens incognito tabs a few times (the incognito profile
+  goes and comes back each time, crbug.com/40274462), with the browser
+  running throughout.
+It puts developer mode back, removes the command line and the extensions at
+the end. With APK, it first installs that build over the installed one (an
+x86_64 build for the emulator: ./tennessine.py build x64).
+
+Usage: tools/extensions_test.py [APK]
+"""
+import argparse
+import base64
+import hashlib
+import http.server
+import json
+import re
+import secrets
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from screenshots import PACKAGE, Devtools, adb, devtools, shell, tap
+from xpi_install_test import tap_text, targets, wait_for
+
+HOST = 'example.org'
+# In the addresses that the browser keeps in its cache: a tab restored without
+# the test's command line loads them from the real example.org, and no run
+# may get an earlier run's page from the cache.
+RUN = secrets.token_hex(4)
+HOME_PATH = f'/extension-home-{RUN}'
+HOME = f'https://{HOST}{HOME_PATH}'
+SEARCH = f'https://{HOST}/extension-search'
+QUERY = f'tennessinetestquery{RUN}'
+# The browser reads it on a userdebug build (AndroidInfo.isDebugAndroid()).
+COMMAND_LINE = '/data/local/tmp/chrome-command-line'
+EXTENSIONS = '/data/local/tmp/extensions-test'
+INCOGNITO_ROUNDS = 3
+
+
+def openssl(*args, data=None):
+    return subprocess.run(['openssl', *args], input=data, check=True,
+                          capture_output=True).stdout
+
+
+def extension_key(folder, name):
+    """A manifest key, so the extension's ID is known; returns the key and the ID
+    (crx_file::id_util: the first 16 bytes of its SHA-256, in a to p)."""
+    key = folder / f'{name}.pem'
+    openssl('genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048', '-out', key)
+    public_key = openssl('pkey', '-in', key, '-pubout', '-outform', 'DER')
+    digest = hashlib.sha256(public_key).hexdigest()[:32]
+    return (base64.b64encode(public_key).decode(),
+            digest.translate(str.maketrans('0123456789abcdef', 'abcdefghijklmnop')))
+
+
+def write_extension(folder, files):
+    folder.mkdir()
+    for name, text in files.items():
+        (folder / name).write_text(text)
+
+
+def extensions(folder):
+    """The test extensions in FOLDER; returns their IDs: split mode's and the
+    overriding one's."""
+    split_key, split_id = extension_key(folder, 'split')
+    write_extension(folder / 'split', {
+        'manifest.json': json.dumps({
+            'manifest_version': 2, 'name': 'Split mode test', 'version': '1.0', 'key': split_key,
+            'incognito': 'split', 'background': {'scripts': ['background.js']},
+        }),
+        'background.js': 'window.incognito = chrome.extension.inIncognitoContext;\n',
+    })
+    overrides_key, overrides_id = extension_key(folder, 'overrides')
+    write_extension(folder / 'overrides', {
+        'manifest.json': json.dumps({
+            'manifest_version': 3, 'name': 'Overrides test', 'version': '1.0',
+            'key': overrides_key,
+            'chrome_url_overrides': {'newtab': 'newtab.html'},
+            'chrome_settings_overrides': {
+                'homepage': HOME,
+                'search_provider': {
+                    'name': 'Extension search', 'keyword': 'extensionsearch',
+                    'search_url': f'{SEARCH}?q={{searchTerms}}',
+                    'favicon_url': f'https://{HOST}/favicon.ico',
+                    'encoding': 'UTF-8', 'is_default': True,
+                },
+            },
+        }),
+        'newtab.html': '<!doctype html><title>Extension new tab</title><p>Extension new tab',
+    })
+    return split_id, overrides_id
+
+
+class Server(http.server.ThreadingHTTPServer):
+    paths = []  # the paths asked for, in order
+
+    def handle_error(self, request, client_address):
+        pass  # a connection that the browser opened and closed unused
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.do_handshake()  # in this connection's own thread
+        super().setup()
+
+    def do_GET(self):
+        self.server.paths.append(self.path)
+        body = b'<!doctype html><meta name="viewport" content="width=device-width">test page'
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def serve(folder):
+    """The HTTPS server, with a self-signed certificate; returns it and the
+    certificate's SPKI hash, which --ignore-certificate-errors-spki-list takes."""
+    openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2',
+            '-keyout', folder / 'tls-key.pem', '-out', folder / 'tls.pem',
+            '-subj', f'/CN={HOST}', '-addext', f'subjectAltName=DNS:{HOST}')
+    public_key = openssl('x509', '-in', folder / 'tls.pem', '-pubkey', '-noout')
+    der = openssl('pkey', '-pubin', '-outform', 'der', data=public_key)
+    server = Server(('127.0.0.1', 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(folder / 'tls.pem', folder / 'tls-key.pem')
+    server.socket = context.wrap_socket(server.socket, server_side=True,
+                                        do_handshake_on_connect=False)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, base64.b64encode(hashlib.sha256(der).digest()).decode()
+
+
+def pid():
+    return shell(f'pidof {PACKAGE} || true').strip()
+
+
+def start():
+    """Starts the browser from the launcher and waits for DevTools."""
+    shell(f'monkey -p {PACKAGE} -c android.intent.category.LAUNCHER 1')
+    wait_for(lambda: any(t['type'] == 'page' for t in targets()), 60, 'a tab')
+    time.sleep(3)  # restoring the tabs
+
+
+def restart():
+    # Home first: the app saves its tabs as it goes to the background.
+    shell('input keyevent KEYCODE_HOME')
+    time.sleep(2)
+    shell(f'am force-stop {PACKAGE}')
+    start()
+
+
+def evaluate(target, expression):
+    session = Devtools(target['webSocketDebuggerUrl'])
+    try:
+        return session.call('Runtime.evaluate', expression=expression, awaitPromise=True,
+                            returnByValue=True)['result'].get('value')
+    finally:
+        session.close()
+
+
+def backgrounds(extension_id):
+    """The extension's background pages; DevTools on Android lists them as
+    "other", not "background_page"."""
+    prefix = f'chrome-extension://{extension_id}/'
+    return [t for t in targets() if t['url'].startswith(prefix)]
+
+
+def extensions_page(expression):
+    """Evaluates EXPRESSION on chrome://extensions, opened for it, then closes it."""
+    browser = devtools()
+    target_id = browser.call('Target.createTarget', url='chrome://extensions')['targetId']
+    page = wait_for(lambda: next((t for t in targets() if t['id'] == target_id), None),
+                    30, 'chrome://extensions')
+    wait_for(lambda: evaluate(page, 'document.readyState') == 'complete', 30,
+             'chrome://extensions to load')
+    result = evaluate(page, expression)
+    browser.call('Target.closeTarget', targetId=target_id)
+    browser.close()
+    return result
+
+
+def developer_mode(on):
+    """Sets developer mode; returns what it was."""
+    return extensions_page(
+        'new Promise(done => chrome.developerPrivate.getProfileConfiguration(config =>'
+        f' chrome.developerPrivate.updateProfileConfiguration({{inDeveloperMode: {json.dumps(on)}}},'
+        ' () => done(config.inDeveloperMode))))')
+
+
+def run_shared_array_buffer(split_id):
+    target = wait_for(lambda: next(iter(backgrounds(split_id)), None), 30,
+                      'the split mode extension')
+    found = evaluate(target, 'typeof SharedArrayBuffer')
+    assert found == 'function', f'typeof SharedArrayBuffer in its background page: {found}'
+
+
+def run_search(server):
+    wait_for(lambda: tap(resource_id='url_bar'), 30, 'the address bar')
+    time.sleep(1)
+    shell(f"input text '{QUERY}'")
+    shell('input keyevent KEYCODE_ENTER')
+    wait_for(lambda: f'/extension-search?q={QUERY}' in server.paths, 30,
+             "the extension's search engine")
+
+
+def run_home(server):
+    wait_for(lambda: tap(resource_id='home_button'), 30, 'Home')
+    wait_for(lambda: HOME_PATH in server.paths, 30, "the extension's home page")
+
+
+def new_tab_page(overrides_id):
+    """The tab that shows the extension's new tab page. DevTools lists it by the
+    address bar's chrome://newtab/, so the page's own location tells."""
+    url = f'chrome-extension://{overrides_id}/newtab.html'
+    for target in targets():
+        if target['type'] == 'page' and target['url'] in ('chrome://newtab/', url):
+            if evaluate(target, 'location.href') == url:
+                return target
+    return None
+
+
+def keep_new_tab_page():
+    """Answers Chromium's "Did you mean to change this page?" with "Keep it" when
+    it shows, which depends on what the profile has seen before."""
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        if tap_text('Keep it'):
+            return
+        time.sleep(1)
+
+
+def run_new_tab_page(overrides_id):
+    browser = devtools()
+    browser.call('Target.createTarget', url='chrome://newtab/')
+    browser.close()
+    target = wait_for(lambda: new_tab_page(overrides_id), 30, "the extension's new tab page")
+    wait_for(lambda: evaluate(target, 'document.title') == 'Extension new tab', 30,
+             'it to load')
+    keep_new_tab_page()
+    restart()
+    target = wait_for(lambda: new_tab_page(overrides_id), 30, 'the restored new tab page')
+    wait_for(lambda: evaluate(target, 'document.title') == 'Extension new tab', 30,
+             'the restored new tab page to load')
+    keep_new_tab_page()
+
+
+def incognito_pages():
+    return [t for t in targets() if t['type'] == 'page' and t['url'].startswith(f'https://{HOST}/incognito')]
+
+
+def open_incognito_tab(number):
+    """Opens an incognito tab from the app menu, then a page in it."""
+    wait_for(lambda: tap(resource_id='menu_button'), 30, 'the menu button')
+    wait_for(lambda: tap_text('New Incognito tab'), 30, 'New Incognito tab')
+    wait_for(lambda: tap(resource_id='url_bar'), 30, 'the address bar')
+    time.sleep(1)
+    shell(f"input text 'https://{HOST}/incognito{number}'")
+    shell('input keyevent KEYCODE_ENTER')
+    wait_for(incognito_pages, 30, 'the incognito page')
+
+
+def close_tabs_beside(background):
+    """Closes every tab in the browser context of BACKGROUND, an incognito
+    background page, so that the incognito profile goes, whatever page a tab
+    shows."""
+    browser = devtools()
+    infos = browser.call('Target.getTargets')['targetInfos']
+    context = next(i['browserContextId'] for i in infos if i['targetId'] == background['id'])
+    for info in infos:
+        if info['type'] == 'page' and info['browserContextId'] == context:
+            browser.call('Target.closeTarget', targetId=info['targetId'])
+    browser.close()
+
+
+def run_incognito(split_id):
+    browser_pid = pid()
+    for number in range(1, INCOGNITO_ROUNDS + 1):
+        open_incognito_tab(number)
+        pages = wait_for(lambda: len(backgrounds(split_id)) == 2 and backgrounds(split_id), 30,
+                         f'its incognito background page in round {number}')
+        contexts = {page['id']: evaluate(page, 'window.incognito') for page in pages}
+        assert sorted(contexts.values()) == [False, True], \
+            f'inIncognitoContext of its pages: {sorted(contexts.values())}'
+        close_tabs_beside(next(page for page in pages if contexts[page['id']]))
+        wait_for(lambda: len(backgrounds(split_id)) == 1, 30,
+                 f'its incognito background page to close in round {number}')
+        assert pid() == browser_pid, f'the browser restarted in incognito round {number}'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('apk', nargs='?')
+    args = parser.parse_args()
+    adb('root')
+    wait_for(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
+    if args.apk:
+        adb('install', '-r', args.apk)
+    failures = []
+
+    def run(name, step, *step_args):
+        try:
+            step(*step_args)
+            print(f'pass: {name}')
+        except AssertionError as error:
+            failures.append(name)
+            print(f'FAIL: {name}: {error}')
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        split_id, overrides_id = extensions(tmp)
+        shell(f'rm -rf {EXTENSIONS}; mkdir -p {EXTENSIONS}')
+        for name in ('split', 'overrides'):
+            adb('push', str(tmp / name), f'{EXTENSIONS}/{name}')
+        server, spki = serve(tmp)
+        port = server.server_address[1]
+        adb('reverse', f'tcp:{port}', f'tcp:{port}')
+        (tmp / 'command-line').write_text(
+            f'_ --host-resolver-rules="MAP {HOST} 127.0.0.1:{port}"'
+            f' --ignore-certificate-errors-spki-list={spki}'
+            f' --load-extension={EXTENSIONS}/split,{EXTENSIONS}/overrides\n')
+        adb('push', str(tmp / 'command-line'), COMMAND_LINE)
+        shell(f'chmod 644 {COMMAND_LINE}; chmod -R a+rX {EXTENSIONS}')
+        restart()
+        was_developer_mode = developer_mode(True)
+        try:
+            # Unpacked extensions run in developer mode only.
+            restart()
+            run('SharedArrayBuffer', run_shared_array_buffer, split_id)
+            run('search engine', run_search, server)
+            run('home page', run_home, server)
+            # Split mode in incognito, which the next restart starts with.
+            extensions_page(
+                f"new Promise(done => chrome.developerPrivate.updateExtensionConfiguration("
+                f"{{extensionId: '{split_id}', incognitoAccess: true}}, done))")
+            run('new tab page', run_new_tab_page, overrides_id)
+            run('incognito', run_incognito, split_id)
+        finally:
+            developer_mode(was_developer_mode)
+            shell(f'rm -rf {COMMAND_LINE} {EXTENSIONS}')
+            shell(f'am force-stop {PACKAGE}')
+            adb('reverse', '--remove', f'tcp:{port}')
+            server.shutdown()
+    print(f'{len(failures)} failed: {", ".join(failures)}' if failures else 'all passed')
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == '__main__':
+    main()

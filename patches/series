@@ -162,3 +162,21 @@ dubna/patches/hardening.patch
 # Privacy > Hardening, for the opt-ins above (src/chrome/browser/hardening/android); setup has
 # them as its last page.
 patches/tennessine/hardening.patch
+# Extensions as Titanium had them (zakius/tennessine#71), after the patches whose hunks theirs sit
+# beside. Opera's and Edge's add-on stores, and installs that an extension starts
+# (src/chrome/browser/off_store_installs).
+patches/tennessine/extensions-off-store-installs.patch
+# Split mode extensions' incognito background pages.
+patches/tennessine/extensions-incognito.patch
+# chrome_settings_overrides: search engine and home page (src/chrome/browser/extension_homepage).
+patches/tennessine/extensions-settings-overrides.patch
+# An extension's new tab page in a restored tab.
+patches/tennessine/extensions-ntp-restore.patch
+# SharedArrayBuffer in extensions.
+patches/tennessine/extensions-shared-array-buffer.patch
+# The install dialog under another app's overlay.
+patches/tennessine/extensions-install-dialog-touch.patch
+# The install prompt for a page without a window gives up instead of crashing.
+patches/tennessine/extensions-install-prompt-window.patch
+# Unpacked extensions from phone storage start without reading their files on the UI thread.
+patches/tennessine/extensions-unpacked-storage-startup.patch

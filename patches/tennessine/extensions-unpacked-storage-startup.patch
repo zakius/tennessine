@@ -1,0 +1,61 @@
+# Unpacked extensions from phone storage keep their manifest in prefs, so that startup doesn't read
+# their files through Android's document provider on the UI thread, which took long enough for an
+# ANR with uBlock Origin (installed_loader.cc, extension_prefs.cc). Reload in chrome://extensions
+# still reads the manifest from the folder (chrome_extension_registrar_delegate.cc).
+# Our own code, written for tennessine.
+--- a/chrome/browser/extensions/chrome_extension_registrar_delegate.cc
++++ b/chrome/browser/extensions/chrome_extension_registrar_delegate.cc
+@@ -276,7 +276,10 @@
+   // installed.
+   std::optional<ExtensionPrefs::InstallRecord> installed_extension(
+       extension_prefs_->GetInstalledExtensionInfo(extension_id));
+-  if (installed_extension && installed_extension->extension_manifest.get()) {
++  // tennessine: an unpacked extension from phone storage has its manifest in
++  // prefs too (installed_loader.cc), but a reload reads it from the folder.
++  if (installed_extension && installed_extension->extension_manifest.get() &&
++      !Manifest::IsUnpackedLocation(installed_extension->extension_location)) {
+     InstalledLoader(profile_).Load(*installed_extension, false);
+   } else {
+     // Otherwise, the extension is unpacked (location LOAD). We must load it
+--- a/chrome/browser/extensions/installed_loader.cc
++++ b/chrome/browser/extensions/installed_loader.cc
+@@ -118,7 +118,13 @@
+ bool ShouldReloadExtensionManifest(const ExtensionPrefs::InstallRecord& info) {
+   // Always reload manifests of unpacked extensions, because they can change
+   // on disk independent of the manifest in our prefs.
+-  if (Manifest::IsUnpackedLocation(info.extension_location)) {
++  // tennessine: except from phone storage, where reading an extension's files
++  // on the UI thread takes seconds and Android stops the browser as not
++  // responding. Their manifest changes take Reload in chrome://extensions,
++  // which reads them on another thread.
++  if (Manifest::IsUnpackedLocation(info.extension_location) &&
++      (!info.extension_path.IsVirtualDocumentPath() ||
++       !info.extension_manifest)) {
+     return true;
+   }
+ 
+--- a/extensions/browser/extension_prefs.cc
++++ b/extensions/browser/extension_prefs.cc
+@@ -1573,7 +1573,10 @@
+ }
+ 
+ void ExtensionPrefs::UpdateManifest(const Extension* extension) {
+-  if (!Manifest::IsUnpackedLocation(extension->location())) {
++  // tennessine: unpacked extensions from phone storage keep theirs, so that
++  // startup needn't read them (installed_loader.cc).
++  if (!Manifest::IsUnpackedLocation(extension->location()) ||
++      extension->path().IsVirtualDocumentPath()) {
+     const base::DictValue* extension_dict = GetExtensionPref(extension->id());
+     if (!extension_dict) {
+       return;
+@@ -2442,7 +2445,9 @@
+   }
+   // We store prefs about LOAD extensions, but don't cache their manifest
+   // since it may change on disk.
+-  if (!Manifest::IsUnpackedLocation(extension->location())) {
++  // tennessine: except from phone storage (UpdateManifest()).
++  if (!Manifest::IsUnpackedLocation(extension->location()) ||
++      extension->path().IsVirtualDocumentPath()) {
+     extension_dict->SetKey(
+         kPrefManifest, base::Value(extension->manifest()->value()->Clone()));
+   }
