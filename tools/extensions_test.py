@@ -275,6 +275,10 @@ def run_new_tab_page(overrides_id):
     wait_for(lambda: evaluate(target, 'document.title') == 'Extension new tab', 30,
              'the restored new tab page to load')
     keep_new_tab_page()
+    # Otherwise each run leaves one more tab for every later start to restore.
+    browser = devtools()
+    browser.call('Target.closeTarget', targetId=target['id'])
+    browser.close()
 
 
 def incognito_pages():
