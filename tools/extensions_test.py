@@ -56,6 +56,7 @@ QUERY = f'tennessinetestquery{RUN}'
 # The browser reads it on a userdebug build (AndroidInfo.isDebugAndroid()).
 COMMAND_LINE = '/data/local/tmp/chrome-command-line'
 EXTENSIONS = '/data/local/tmp/extensions-test'
+PREFERENCES = f'/data/data/{PACKAGE}/app_chrome/Default/Preferences'
 INCOGNITO_ROUNDS = 3
 
 
@@ -212,6 +213,13 @@ def developer_mode(on):
         ' () => done(config.inDeveloperMode))))')
 
 
+def saved_incognito_access(extension_id):
+    """Whether the browser has saved to its Preferences file that the extension
+    may run in incognito."""
+    settings = json.loads(shell(f'cat {PREFERENCES}'))['extensions']['settings']
+    return settings.get(extension_id, {}).get('incognito', False)
+
+
 def run_shared_array_buffer(split_id):
     target = wait_for(lambda: next(iter(backgrounds(split_id)), None), 30,
                       'the split mode extension')
@@ -357,6 +365,9 @@ def main():
             extensions_page(
                 f"new Promise(done => chrome.developerPrivate.updateExtensionConfiguration("
                 f"{{extensionId: '{split_id}', incognitoAccess: true}}, done))")
+            # The browser saves it about 10 s later, and a restart before that
+            # loses it.
+            wait_for(lambda: saved_incognito_access(split_id), 30, 'its incognito access to be saved')
             run('new tab page', run_new_tab_page, overrides_id)
             run('incognito', run_incognito, split_id)
         finally:
