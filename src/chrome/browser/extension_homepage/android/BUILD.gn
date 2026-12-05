@@ -1,0 +1,18 @@
+# Copyright 2026 The tennessine Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# The JNI of ExtensionHomepage.java, an extension's home page for
+# HomepageManager. patches/tennessine/extensions-settings-overrides.patch makes
+# the browser depend on it, and its Java joins chrome_java through
+# tennessine_java.gni.
+source_set("android") {
+  sources = [ "extension_homepage_bridge.cc" ]
+  deps = [
+    "//base",
+    "//chrome/android:chrome_jni_headers",
+    "//chrome/browser/profiles:profile",
+    "//chrome/common:constants",
+    "//components/prefs",
+  ]
+}

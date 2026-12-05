@@ -168,3 +168,5 @@ patches/tennessine/hardening.patch
 patches/tennessine/extensions-off-store-installs.patch
 # Split mode extensions' incognito background pages.
 patches/tennessine/extensions-incognito.patch
+# chrome_settings_overrides: search engine and home page (src/chrome/browser/extension_homepage).
+patches/tennessine/extensions-settings-overrides.patch
