@@ -140,6 +140,16 @@ def wait(check, timeout, what):
     sys.exit(f'screenshots: timed out waiting for {what}')
 
 
+def gpu():
+    """The emulator's GPU mode: the host's GPU when it can use one, else SwiftShader. With
+    SwiftShader the emulator crashed several times as Android ended a browser process; with the
+    host's GPU it didn't. The host renderer needs an X display (GLX): without one the emulator
+    hangs instead of exiting, so a runner started before anyone logs in gets SwiftShader."""
+    display = re.fullmatch(r':(\d+)(\.\d+)?', os.environ.get('DISPLAY', ''))
+    x_server = display and Path(f'/tmp/.X11-unix/X{display[1]}').exists()
+    return 'host' if x_server and any(Path('/dev/dri').glob('renderD*')) else 'swiftshader_indirect'
+
+
 def device():
     """Starts the emulator unless its device is attached; returns its process or None.
     With other emulators attached, ANDROID_SERIAL (emulator-<port>) names this one."""
@@ -147,7 +157,7 @@ def device():
     if f'{serial}\tdevice'.encode() in adb('devices'):
         return None
     command = [str(SDK / 'emulator/emulator'), '-avd', 'tennessine', '-no-window', '-no-audio',
-               '-no-boot-anim', '-gpu', 'swiftshader_indirect', '-no-snapshot-save']
+               '-no-boot-anim', '-gpu', gpu(), '-no-snapshot-save']
     if serial.startswith('emulator-'):
         command += ['-port', serial.removeprefix('emulator-')]
     emulator = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
