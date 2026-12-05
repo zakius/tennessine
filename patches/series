@@ -166,3 +166,5 @@ patches/tennessine/hardening.patch
 # beside. Opera's and Edge's add-on stores, and installs that an extension starts
 # (src/chrome/browser/off_store_installs).
 patches/tennessine/extensions-off-store-installs.patch
+# Split mode extensions' incognito background pages.
+patches/tennessine/extensions-incognito.patch
