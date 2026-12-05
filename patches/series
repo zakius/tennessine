@@ -89,6 +89,8 @@ dubna/patches/no-saved-history.patch
 dubna/patches/app-links.patch
 # A prerendered page's cross-origin iframes wait until it is opened, from dubna.
 dubna/patches/prerender-cross-origin-frames.patch
+# A cross-origin referrer is trimmed to its origin, whatever the page's policy, from dubna.
+dubna/patches/referrer-trim.patch
 # The Autoplay site setting, from dubna (dubna/docs/autoplay.md); its Android page is ours, below.
 dubna/patches/autoplay-setting.patch
 
