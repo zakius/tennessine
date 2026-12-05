@@ -160,6 +160,9 @@ def start():
 
 
 def restart():
+    # Home first: the app saves its tabs as it goes to the background.
+    shell('input keyevent KEYCODE_HOME')
+    time.sleep(2)
     shell(f'am force-stop {PACKAGE}')
     start()
 
