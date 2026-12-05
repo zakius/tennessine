@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 // BrowserTrafficBridge.java: browser traffic's settings in Local State
-// (components/browser_traffic) for Settings > Browser traffic.
+// (components/browser_traffic) for Settings > Browser traffic and setup.
 
 #include <cstdint>
 #include <optional>
@@ -51,7 +51,6 @@ static void JNI_BrowserTrafficBridge_ApplyPreset(JNIEnv* env, int32_t preset) {
   CHECK_GE(preset, 0);
   CHECK_LE(preset, static_cast<int32_t>(Preset::kShutIn));
   ApplyPreset(LocalState(), static_cast<Preset>(preset), ShownRows());
-  SetChosen(LocalState());
 }
 
 static std::vector<int32_t> JNI_BrowserTrafficBridge_GetShownRows(JNIEnv* env) {
@@ -71,7 +70,6 @@ static void JNI_BrowserTrafficBridge_SetAutomatic(JNIEnv* env,
                                                   bool automatic) {
   SetDownload(LocalState(), ToRow(row),
               automatic ? Download::kAutomatic : Download::kOnRequest);
-  SetChosen(LocalState());
 }
 
 static bool JNI_BrowserTrafficBridge_CanProxy(JNIEnv* env, int32_t row) {
@@ -87,7 +85,6 @@ static void JNI_BrowserTrafficBridge_SetProxied(JNIEnv* env,
                                                 int32_t row,
                                                 bool proxied) {
   SetRoute(LocalState(), ToRow(row), proxied ? Route::kProxy : Route::kDirect);
-  SetChosen(LocalState());
 }
 
 static bool JNI_BrowserTrafficBridge_IsIdle(JNIEnv* env, int32_t row) {
@@ -108,7 +105,6 @@ static bool JNI_BrowserTrafficBridge_SetServer(JNIEnv* env,
     return false;
   }
   SetServer(LocalState(), server ? server->spec() : std::string());
-  SetChosen(LocalState());
   return true;
 }
 
@@ -120,7 +116,6 @@ static void JNI_BrowserTrafficBridge_SetHealthCheckPeriodic(JNIEnv* env,
                                                             bool periodic) {
   SetHealthCheck(LocalState(), periodic ? HealthCheck::kPeriodically
                                         : HealthCheck::kOnRequest);
-  SetChosen(LocalState());
 }
 
 static void JNI_BrowserTrafficBridge_CheckServer(
@@ -144,6 +139,19 @@ static void JNI_BrowserTrafficBridge_UpdateContentBlockerListsNow(
     JNIEnv* env,
     Profile* profile) {
   ublock::RequestListsUpdate(profile);
+}
+
+static bool JNI_BrowserTrafficBridge_IsContentBlockerOn(JNIEnv* env,
+                                                       Profile* profile) {
+  return ublock::IsOn(profile);
+}
+
+static bool JNI_BrowserTrafficBridge_IsSetupFinished(JNIEnv* env) {
+  return SetupFinished(LocalState());
+}
+
+static void JNI_BrowserTrafficBridge_FinishSetup(JNIEnv* env) {
+  FinishSetup(LocalState());
 }
 
 static int64_t JNI_BrowserTrafficBridge_GetCertificatesUpdated(JNIEnv* env) {

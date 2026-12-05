@@ -4,8 +4,8 @@ device, with the browser installed there. Each part starts from a fresh
 profile.
 
   Built in: uBO runs (its background page) and chrome://extensions lists it
-  once. Turned off there, it stays off after a restart; removed there, it
-  stays removed after a restart, as the copy the browser used to download did.
+  once, with no Remove: as in Helium, it can be turned off, not removed.
+  Turned off there, it stays off after a restart.
 
 With OLD_APK and NEW_APK, the update from a build that downloaded uBO on first
 run (tennessine before December 2026; an x86_64 build for the emulator) to
@@ -15,7 +15,7 @@ then installs NEW_APK over it:
   Kept: the downloaded copy becomes the built-in one, once: what it stored is
   still there, and its folder under Extensions goes.
   Turned off: it stays off.
-  Removed: it stays removed.
+  Removed: it comes back, turned off.
 
 The test saves the profile first and puts it back at the end. It grants the
 browser the notification permission. It leaves NEW_APK installed, or the
@@ -28,7 +28,7 @@ import json
 import sys
 import time
 
-from screenshots import DATA, PACKAGE, UBLOCK, Devtools, adb, shell
+from screenshots import DATA, PACKAGE, UBLOCK, Devtools, adb, finish_setup, shell
 from xpi_install_test import background, tap_text, targets, wait_for
 
 BACKUP = '/data/local/tmp/ublock-test-profile.tar'
@@ -49,8 +49,9 @@ def stop():
 
 
 def wipe():
-    """A fresh profile; see traffic_test.py's wipe()."""
+    """A fresh profile, with setup finished; see traffic_test.py's wipe()."""
     shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete')
+    finish_setup()
 
 
 def evaluate(target, expression):
@@ -129,9 +130,17 @@ def turn_off():
     wait_for(lambda: (entry() or {}).get('disable_reasons'), 30, 'the browser to save it')
 
 
+def remove_refused():
+    """Whether chrome.management.uninstall, which chrome://extensions' Remove
+    calls, fails, as for Helium's other components."""
+    error = evaluate(extensions_page(), f"chrome.management.uninstall('{UBLOCK}')"
+                     ".then(() => '', error => error.message)")
+    return bool(error)
+
+
 def remove():
     """As chrome://extensions' Remove button does, through its dialog, then
-    waits until the browser saves it."""
+    waits until the browser saves it: the downloaded copy had one."""
     evaluate(extensions_page(), f"void chrome.management.uninstall('{UBLOCK}')")
     wait_for(lambda: tap_text('Remove'), 30, 'the Remove dialog')
     wait_for(lambda: not runs(), 30, 'uBO to go')
@@ -153,15 +162,16 @@ def built_in(failures):
     entries = listed()
     check(failures, 'chrome://extensions lists it once', len(entries) == 1)
     check(failures, 'built in', located(COMPONENT))
+    check(failures, 'chrome://extensions has no Remove for it',
+          entries[0].get('mustRemainInstalled') is True)
+    check(failures, 'removing it fails', remove_refused())
+    check(failures, 'it still runs', runs())
     turn_off()
     restart()
     check(failures, 'turned off, it stays off after a restart',
           not runs() and listed()[0]['state'] == 'DISABLED')
     evaluate(extensions_page(), f"chrome.management.setEnabled('{UBLOCK}', true)")
     check(failures, 'turned on again, it runs', bool(wait_for(runs, 30, 'uBO')))
-    remove()
-    restart()
-    check(failures, 'removed, it stays removed after a restart', not runs() and not listed())
 
 
 def downloaded(old_apk):
@@ -209,7 +219,9 @@ def migrated(failures, old_apk, new_apk):
     remove()
     update(new_apk)
     time.sleep(10)
-    check(failures, 'it stays removed', not runs() and not listed())
+    entries = listed()
+    check(failures, 'it comes back, turned off', not runs() and len(entries) == 1
+          and entries[0]['state'] == 'DISABLED' and located(COMPONENT))
 
 
 def main():

@@ -505,7 +505,7 @@ def publish(apk):
 
 def test(apk):
     sys.path.insert(0, str(ROOT / 'tools'))
-    from screenshots import adb, device
+    from screenshots import PACKAGE, adb, device, finish_setup, shell, wait
     out = ROOT / 'work/build/tennessine/chromium/src/out/release'
     apks = [Path(apk)] if apk else sorted(out.glob('*-x86_64.apk'))
     if len(apks) != 1 or not apks[0].is_file():
@@ -514,6 +514,11 @@ def test(apk):
     failed = []
     try:
         adb('install', '-r', str(apks[0]))
+        # The tests that keep the installed profile start with setup finished.
+        adb('root')
+        wait(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
+        shell(f'am force-stop {PACKAGE}')
+        finish_setup()
         for script in sorted((ROOT / 'tools').glob('*_test.py')):
             print(f'== {script.name}', flush=True)
             if subprocess.run([sys.executable, str(script)]).returncode:

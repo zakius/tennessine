@@ -3,13 +3,17 @@
 and security > Browser traffic), on the emulator or a rooted device, with the
 browser installed there. It needs the internet.
 
-Six runs, each on a fresh profile, each with a net log (--log-net-log) and
+Seven runs, each on a fresh profile, each with a net log (--log-net-log) and
 about two and a half minutes long: the new tab page, then example.com, then a
 local page with an ad that the filter lists uBlock Origin bundles block (a
 script EasyList blocks by its path). uBO is built in: it must block the ad in
 every run but the DRM one, so the server must not see the ad's request.
 
-  Defaults (Direct): the hosts must be the page, the search engine, and what
+  Setup not finished: a fresh profile, as installed. Setup opens over the
+  first tab and stays open; until it is finished, every row is held: only the
+  page and the search engine, as Shut in, and uBO blocks with the lists it
+  bundles and fetches nothing, the Polish ones it picks too.
+  Defaults (Direct, setup finished): the hosts must be the page, the search engine, and what
   the rows download directly: uBlock Origin's filter lists, component updates
   (certificates), and Chrome Web Store update checks. Nothing from GitHub's
   releases: uBO is no longer downloaded. No Widevine: MediaDrm provisions
@@ -47,8 +51,8 @@ the net log shows (by its local address and port), a connect attempt it logs
 that failed (IPv6 racing IPv4, which logs no local address), or a DNS query,
 which the system sends for the browser. What the browser connects to in the
 last 15 seconds of a run, while its net log reaches the file, isn't checked.
-tennessine has no first-run flow, so each run starts the browser as its first
-start does, with no flags but the net log's.
+Each run starts the browser as its first start does, with no flags but the
+net log's; but the first, each has setup finished in Local State.
 
 The test saves the profile first and puts it back at the end, and removes
 the command line. With APK, it first installs
@@ -143,12 +147,15 @@ const pssh = Uint8Array.from(atob(
 AD_PATH = '/prebid-library.js'
 AD_PAGE = f'<!doctype html><title>Ad</title><script src="{AD_PATH}"></script>'.encode()
 AD_SECONDS = 75
-# Browser traffic's Shut in preset in Local State (components/browser_traffic):
-# every row downloads on request (1), and the server is checked on request (1).
+# Browser traffic in Local State (components/browser_traffic). Setup finished
+# with its defaults, Direct:
+FINISHED = {'browser_traffic': {'setup_finished': True}}
+# Shut in: every row downloads on request (1), and the server is checked on
+# request (1).
 SHUT_IN = {'browser_traffic': {
     **{row: {'download': 1} for row in ('certificates', 'drm', 'extensions', 'content_blocker')},
     'health_check': 1,
-    'chosen': True,
+    'setup_finished': True,
 }}
 # Through my server: every row that can goes through the server (route 1), all
 # automatic. DRM can't.
@@ -156,7 +163,7 @@ SERVER_PORT = 8125
 THROUGH_SERVER = {'browser_traffic': {
     'server': f'http://localhost:{SERVER_PORT}',
     **{row: {'download': 0, 'route': 1} for row in ('certificates', 'extensions', 'content_blocker')},
-    'chosen': True,
+    'setup_finished': True,
 }}
 # Shut in chosen after Through my server: the routes stay, downloads on request.
 SHUT_IN_WITH_SERVER = {'browser_traffic': {
@@ -366,7 +373,7 @@ def label(paths):
 
 
 def serve_pages():
-    """The local pages on DRM_PORT: the DRM page and the ad page. The server's
+    """The local pages, at DRM_PORT on the device: the DRM page and the ad page. The server's
     `results` lists what the DRM page reported, in order, and its `paths` every
     path asked for."""
     results, paths = [], []
@@ -386,7 +393,7 @@ def serve_pages():
         def log_message(self, *args):
             pass
 
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', DRM_PORT), Handler)
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     server.results, server.paths = results, paths
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
@@ -400,13 +407,13 @@ def ublock_version():
 
 
 def serve_helium_services():
-    """A stand-in for helium-services on SERVER_PORT: its connectivity check,
-    and its uBO list mirror (svc/ubo), which serves a catalog of lists whose
-    addresses are its own, and each list from its sources. Like it, the
-    stand-in fetches them itself, here on the host: the device sees only the
-    server. Paths next to a list's (its !#include files) come from next to its
-    source. Anything else is 404. The server's `paths` lists every path asked
-    for."""
+    """A stand-in for helium-services, at SERVER_PORT on the device: its
+    connectivity check, and its uBO list mirror (svc/ubo), which serves a
+    catalog of lists whose addresses are its own, and each list from its
+    sources. Like it, the stand-in fetches them itself, here on the host: the
+    device sees only the server. Paths next to a list's (its !#include files)
+    come from next to its source. Anything else is 404. The server's `paths`
+    lists every path asked for."""
     base = f'http://localhost:{SERVER_PORT}/ubo/'
     catalog = json.loads(urllib.request.urlopen(CATALOG.format(ublock_version()),
                                                 timeout=30).read())
@@ -462,7 +469,7 @@ def serve_helium_services():
         def log_message(self, *args):
             pass
 
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', SERVER_PORT), Handler)
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     server.paths = paths
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
@@ -657,25 +664,27 @@ def main():
     pages = helium_services = None
     ad = {AD_SECONDS: lambda: open_url(f'http://localhost:{DRM_PORT}/ad.html')}
     # (name, Local State, URL, steps, where uBO may fetch its lists)
-    runs = (('defaults', None, f'https://{PAGE}/', ad, 'anywhere'),
+    runs = (('setup not finished', None, f'https://{PAGE}/', ad, 'nowhere'),
+            ('defaults', FINISHED, f'https://{PAGE}/', ad, 'anywhere'),
             ('shut in', SHUT_IN, f'https://{PAGE}/', ad, 'nowhere'),
             ('shut in, lists updated', SHUT_IN, f'https://{PAGE}/',
              {UPDATE_SECONDS: update_lists_now, **ad}, 'anywhere'),
             ('through my server', THROUGH_SERVER, f'https://{PAGE}/', ad, 'server'),
             ('shut in, server set', SHUT_IN_WITH_SERVER, f'https://{PAGE}/', ad, 'nowhere'),
-            ('drm page', None, f'http://localhost:{DRM_PORT}/drm.html', {}, 'anywhere'))
+            ('drm page', FINISHED, f'http://localhost:{DRM_PORT}/drm.html', {}, 'anywhere'))
     try:
         pages = serve_pages()
         helium_services = serve_helium_services()
-        for port in (DRM_PORT, SERVER_PORT):
-            adb('reverse', f'tcp:{port}', f'tcp:{port}')
+        # The device's ports, to free ones on the host: another device's run may be on it.
+        for port, server in ((DRM_PORT, pages), (SERVER_PORT, helium_services)):
+            adb('reverse', f'tcp:{port}', f'tcp:{server.server_address[1]}')
         mark_connections(uid, True)
         for name, local_state, url, steps, lists in runs:
             drm = name == 'drm page'
             del pages.paths[:], helium_services.paths[:]
-            set_locale(REGIONAL_LOCALE if local_state is SHUT_IN else '')
+            set_locale(REGIONAL_LOCALE if local_state in (SHUT_IN, None) else '')
             net_log, connections = run(name, local_state, earlier, url, steps)
-            failures += check(name, net_log, connections, local_state is None, drm, lists)
+            failures += check(name, net_log, connections, local_state is FINISHED, drm, lists)
             if local_state is SHUT_IN and lists == 'anywhere' and REGIONAL_HOST not in net_log:
                 print(f'  FAIL uBlock Origin never fetched its Polish list ({REGIONAL_HOST})')
                 failures.append(f'{name}: no Polish list')

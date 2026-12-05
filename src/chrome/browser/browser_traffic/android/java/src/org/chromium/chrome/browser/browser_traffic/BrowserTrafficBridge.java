@@ -13,9 +13,9 @@ import org.chromium.build.annotations.NullMarked;
 import org.chromium.chrome.browser.profiles.Profile;
 
 /**
- * dubna's browser traffic (components/browser_traffic) for Settings > Browser traffic: the rows'
- * settings and the server, in Local State. A change marks the settings as chosen; the browser's
- * monitor passes it on.
+ * dubna's browser traffic (components/browser_traffic) for Settings > Browser traffic and setup:
+ * the rows' settings and the server, in Local State, and whether setup is finished. The browser's
+ * monitor passes a change on.
  */
 @NullMarked
 @JNINamespace("browser_traffic")
@@ -80,6 +80,17 @@ public final class BrowserTrafficBridge {
          * whatever its Download setting: for Settings, and for onboarding to offer under Shut in.
          */
         void updateContentBlockerListsNow(@JniType("Profile*") Profile profile);
+
+        /** Whether uBlock Origin is turned on in the profile: it can't be removed. */
+        boolean isContentBlockerOn(@JniType("Profile*") Profile profile);
+
+        /**
+         * Until setup is finished, every row is held: nothing downloads by itself, whatever the
+         * rows say.
+         */
+        boolean isSetupFinished();
+
+        void finishSetup();
 
         /** Milliseconds since the epoch, 0 for never. */
         long getCertificatesUpdated();

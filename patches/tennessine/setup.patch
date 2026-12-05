@@ -1,0 +1,106 @@
+# Setup (src/chrome/browser/setup), as oganesson's chrome://settings/setup: browser traffic and the
+# privacy opt-ins, chosen before the browser downloads anything by itself. Until it is finished,
+# dubna's browser traffic holds every row. The tabbed activity opens it at startup until then, and
+# Settings > About runs it again. Settings > Privacy and security gets the two privacy opt-ins it
+# lacks: WebRTC's local IP address, and links from other apps in incognito, which
+# LaunchIntentDispatcher applies, to custom tabs too.
+--- a/chrome/android/tennessine_java.gni
++++ b/chrome/android/tennessine_java.gni
+@@ -13,6 +13,9 @@
+   "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/Containers.java",
+   "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/ContainersBridge.java",
+   "//chrome/browser/containers/android/java/src/org/chromium/chrome/browser/containers/ContainersSettings.java",
++  "//chrome/browser/setup/android/java/src/org/chromium/chrome/browser/setup/PrivacyOptIns.java",
++  "//chrome/browser/setup/android/java/src/org/chromium/chrome/browser/setup/PrivacyOptInSwitch.java",
++  "//chrome/browser/setup/android/java/src/org/chromium/chrome/browser/setup/SetupSettings.java",
+ ]
+ 
+ tennessine_java_deps = [
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -1743,6 +1743,8 @@
+             super.finishNativeInitialization();
+ 
+             TabbedStartupCoordinator.onNativeInitialized(originalProfile);
++            // tennessine: setup, over the first tab, until it is finished.
++            org.chromium.chrome.browser.setup.SetupSettings.showIfUnfinished(this);
+ 
+             // Observe BOTTOM_BAR_ENABLED when the Settings toggle or the education flow (where
+             // tapping "Try it now" in the opt-in dialog enables the bottom bar) can change it, so
+--- a/chrome/android/java/src/org/chromium/chrome/browser/LaunchIntentDispatcher.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/LaunchIntentDispatcher.java
+@@ -60,6 +60,7 @@
+ import org.chromium.chrome.browser.preferences.ChromeSharedPreferences;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.profiles.ProfileManager;
++import org.chromium.chrome.browser.setup.PrivacyOptIns;
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tab.TabId;
+ import org.chromium.chrome.browser.tabwindow.TabWindowInfo;
+@@ -601,6 +602,12 @@
+                         .getName();
+         newIntent.setClassName(
+                 mActivity.getApplicationContext().getPackageName(), targetActivityClassName);
++        // tennessine: another app's link opens in incognito when the user chose so.
++        if (PrivacyOptIns.outsideLinksInIncognito()
++                && !IntentHandler.wasIntentSenderChrome(mIntent)
++                && !IntentHandler.shouldIgnoreIntent(mIntent, mActivity)) {
++            newIntent = PrivacyOptIns.forOutsideLink(mIntent, newIntent);
++        }
+         newIntent.setFlags(
+                 Intent.FLAG_ACTIVITY_CLEAR_TOP
+                         | Intent.FLAG_ACTIVITY_NEW_TASK
+@@ -678,11 +685,16 @@
+ 
+     @VisibleForTesting
+     static boolean shouldOverrideAlwaysOpenInBrowser(Intent intent) {
+-        if (!ChromeFeatureList.sCctAlwaysOpenInBrowser.isEnabled()) {
++        // tennessine: links from other apps that open in incognito do so in the browser, a
++        // custom tab's too.
++        boolean incognito = PrivacyOptIns.outsideLinksInIncognito();
++        if (!incognito && !ChromeFeatureList.sCctAlwaysOpenInBrowser.isEnabled()) {
+             return false;
+         }
+-        if (!ChromeSharedPreferences.getInstance()
+-                .readBoolean(ChromePreferenceKeys.CUSTOM_TABS_ALWAYS_OPEN_IN_BROWSER, false)) {
++        if (!incognito
++                && !ChromeSharedPreferences.getInstance()
++                        .readBoolean(
++                                ChromePreferenceKeys.CUSTOM_TABS_ALWAYS_OPEN_IN_BROWSER, false)) {
+             return false;
+         }
+         if (IntentHandler.wasIntentSenderChrome(intent)) {
+--- a/chrome/android/java/res/xml/about_chrome_preferences.xml
++++ b/chrome/android/java/res/xml/about_chrome_preferences.xml
+@@ -16,4 +16,8 @@
+         android:fragment="org.chromium.chrome.browser.about_settings.LegalInformationSettings"
+         android:key="legal_information"
+         android:title="@string/legal_information_title" />
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
++        android:fragment="org.chromium.chrome.browser.setup.SetupSettings"
++        android:key="run_setup"
++        android:title="@string/run_setup_title" />
+ </PreferenceScreen>
+--- a/chrome/android/java/res/xml/privacy_preferences.xml
++++ b/chrome/android/java/res/xml/privacy_preferences.xml
+@@ -28,6 +28,10 @@
+         android:key="do_not_track"
+         android:title="@string/do_not_track_title"
+         android:fragment="org.chromium.chrome.browser.privacy.settings.DoNotTrackSettings" />
++    <org.chromium.chrome.browser.setup.PrivacyOptInSwitch
++        android:key="hide_ip_from_webrtc" />
++    <org.chromium.chrome.browser.setup.PrivacyOptInSwitch
++        android:key="outside_links_in_incognito" />
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
+         android:key="universal_opt_out"
+         android:title="@string/universal_opt_out_title"
+--- a/chrome/browser/ui/android/strings/tennessine_strings.grdp
++++ b/chrome/browser/ui/android/strings/tennessine_strings.grdp
+@@ -53,4 +53,7 @@
+   <message name="IDS_MENU_EXIT" desc="App menu item that quits the browser. With Close tabs on exit on, the next start opens none of this session's tabs. [CHAR_LIMIT=27]">
+     Exit
+   </message>
++  <message name="IDS_RUN_SETUP_TITLE" desc="Settings, About: opens the browser's setup again, which chooses browser traffic and privacy options.">
++    Run setup again
++  </message>
+ </grit-part>
