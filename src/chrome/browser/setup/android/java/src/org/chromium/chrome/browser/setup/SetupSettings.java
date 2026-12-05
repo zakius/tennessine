@@ -51,6 +51,7 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
     private static final int LAST = HARDENING;
 
     private static final String PAGE_KEY = "setup_page";
+    private static final String ANSWERED_SERVER_KEY = "setup_answered_server";
 
     // Startup opens setup once per run of the browser: closing it leaves the browser, held.
     private static boolean sShown;
@@ -83,7 +84,12 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
     @Override
     public void onCreatePreferences(@Nullable Bundle savedInstanceState, @Nullable String rootKey) {
         mPageTitle.set("Setup");
-        if (savedInstanceState != null) mPage = savedInstanceState.getInt(PAGE_KEY, WELCOME);
+        // A recreated activity (font size, display size, language, or the process ended in the
+        // background) recreates the fragment: the page, and the server that answered Test, stay.
+        if (savedInstanceState != null) {
+            mPage = savedInstanceState.getInt(PAGE_KEY, WELCOME);
+            mAnsweredServer = savedInstanceState.getString(ANSWERED_SERVER_KEY, "");
+        }
         showPage();
     }
 
@@ -91,6 +97,7 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
     public void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putInt(PAGE_KEY, mPage);
+        outState.putString(ANSWERED_SERVER_KEY, mAnsweredServer);
     }
 
     @Override
