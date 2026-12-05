@@ -17,7 +17,6 @@ source_set("off_store_installs") {
     "//base/version_info",
     "//components/download/public/common:public",
     "//components/embedder_support:user_agent",
-    "//extensions/common:common_constants",
     "//net",
     "//services/network/public/cpp",
     "//third_party/blink/public/common",

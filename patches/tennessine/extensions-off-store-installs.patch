@@ -71,7 +71,23 @@
      BrowserWindowInterface* browser =
          extensions::browser_window_util::GetLastActiveBrowserWithProfile(
              *profile, false);
-@@ -91,6 +95,7 @@ std::unique_ptr<ExtensionInstallPrompt>
+@@ -80,8 +84,14 @@ std::unique_ptr<ExtensionInstallPrompt>
+           BrowserWindowInterface::TYPE_NORMAL, profile, true));
+ #endif
+     }
++    // tennessine: without an active tab's page, no prompt, so no install, as
++    // with only incognito tabs open.
+     TabListInterface* tab_list = TabListInterface::From(browser);
+-    web_contents = tab_list->GetActiveTab()->GetContents();
++    tabs::TabInterface* tab = tab_list ? tab_list->GetActiveTab() : nullptr;
++    web_contents = tab ? tab->GetContents() : nullptr;
++    if (!web_contents) {
++      return nullptr;
++    }
+   }
+   return std::make_unique<ExtensionInstallPrompt>(
+       web_contents, std::make_unique<extensions::InstallPromptData>(
+@@ -91,6 +101,7 @@ std::unique_ptr<ExtensionInstallPrompt>
  
  bool OffStoreInstallAllowedByPrefs(Profile* profile, const DownloadItem& item) {
    return g_allow_offstore_install_for_testing ||

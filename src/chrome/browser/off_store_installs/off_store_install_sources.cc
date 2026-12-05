@@ -4,13 +4,11 @@
 
 #include "chrome/browser/off_store_installs/off_store_install_sources.h"
 
-#include <optional>
 #include <string_view>
 
 #include "components/download/public/common/download_item.h"
-#include "extensions/common/constants.h"
+#include "components/download/public/common/download_source.h"
 #include "url/gurl.h"
-#include "url/origin.h"
 #include "url/url_constants.h"
 
 namespace off_store_installs {
@@ -34,8 +32,7 @@ bool IsEdgeCdnPackage(const GURL& url) {
 }  // namespace
 
 bool IsStartedByExtension(const download::DownloadItem& item) {
-  const std::optional<url::Origin>& initiator = item.GetRequestInitiator();
-  return initiator && initiator->scheme() == extensions::kExtensionScheme;
+  return item.GetDownloadSource() == download::DownloadSource::EXTENSION_API;
 }
 
 bool IsOffStoreInstallSource(const download::DownloadItem& item) {
