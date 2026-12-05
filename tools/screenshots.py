@@ -40,7 +40,9 @@ SETTINGS = 'org.chromium.chrome.browser.settings.SettingsActivity'
 TOOLBAR_SETTINGS = 'org.chromium.chrome.browser.toolbar_items.ToolbarItemsSettings'
 
 
-DEVTOOLS_PORT = 9333
+# The host port adb forwards to the browser's DevTools. Each emulator in use needs its own,
+# with ANDROID_SERIAL naming the emulator.
+DEVTOOLS_PORT = int(os.environ.get('DEVTOOLS_PORT', 9333))
 
 
 class Devtools:
