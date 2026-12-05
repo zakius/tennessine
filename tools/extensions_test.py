@@ -32,6 +32,7 @@ import hashlib
 import http.server
 import json
 import re
+import secrets
 import ssl
 import subprocess
 import sys
@@ -44,9 +45,14 @@ from screenshots import PACKAGE, Devtools, adb, devtools, shell, tap
 from xpi_install_test import tap_text, targets, wait_for
 
 HOST = 'example.org'
-HOME = f'https://{HOST}/extension-home'
+# In the addresses that the browser keeps in its cache: a tab restored without
+# the test's command line loads them from the real example.org, and no run
+# may get an earlier run's page from the cache.
+RUN = secrets.token_hex(4)
+HOME_PATH = f'/extension-home-{RUN}'
+HOME = f'https://{HOST}{HOME_PATH}'
 SEARCH = f'https://{HOST}/extension-search'
-QUERY = 'tennessinetestquery'
+QUERY = f'tennessinetestquery{RUN}'
 # The browser reads it on a userdebug build (AndroidInfo.isDebugAndroid()).
 COMMAND_LINE = '/data/local/tmp/chrome-command-line'
 EXTENSIONS = '/data/local/tmp/extensions-test'
@@ -224,7 +230,7 @@ def run_search(server):
 
 def run_home(server):
     wait_for(lambda: tap(resource_id='home_button'), 30, 'Home')
-    wait_for(lambda: '/extension-home' in server.paths, 30, "the extension's home page")
+    wait_for(lambda: HOME_PATH in server.paths, 30, "the extension's home page")
 
 
 def new_tab_page(overrides_id):
@@ -278,20 +284,31 @@ def open_incognito_tab(number):
     wait_for(incognito_pages, 30, 'the incognito page')
 
 
+def close_tabs_beside(background):
+    """Closes every tab in the browser context of BACKGROUND, an incognito
+    background page, so that the incognito profile goes, whatever page a tab
+    shows."""
+    browser = devtools()
+    infos = browser.call('Target.getTargets')['targetInfos']
+    context = next(i['browserContextId'] for i in infos if i['targetId'] == background['id'])
+    for info in infos:
+        if info['type'] == 'page' and info['browserContextId'] == context:
+            browser.call('Target.closeTarget', targetId=info['targetId'])
+    browser.close()
+
+
 def run_incognito(split_id):
     browser_pid = pid()
     for number in range(1, INCOGNITO_ROUNDS + 1):
         open_incognito_tab(number)
         pages = wait_for(lambda: len(backgrounds(split_id)) == 2 and backgrounds(split_id), 30,
-                         'its incognito background page')
-        contexts = sorted(evaluate(page, 'window.incognito') for page in pages)
-        assert contexts == [False, True], f'inIncognitoContext of its pages: {contexts}'
-        browser = devtools()
-        for page in incognito_pages():
-            browser.call('Target.closeTarget', targetId=page['id'])
-        browser.close()
+                         f'its incognito background page in round {number}')
+        contexts = {page['id']: evaluate(page, 'window.incognito') for page in pages}
+        assert sorted(contexts.values()) == [False, True], \
+            f'inIncognitoContext of its pages: {sorted(contexts.values())}'
+        close_tabs_beside(next(page for page in pages if contexts[page['id']]))
         wait_for(lambda: len(backgrounds(split_id)) == 1, 30,
-                 'its incognito background page to close with the incognito tabs')
+                 f'its incognito background page to close in round {number}')
         assert pid() == browser_pid, f'the browser restarted in incognito round {number}'
 
 
