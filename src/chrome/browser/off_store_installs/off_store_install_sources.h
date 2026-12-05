@@ -19,6 +19,10 @@ namespace off_store_installs {
 // install prompt still asks the user, as for the Chrome Web Store.
 bool IsOffStoreInstallSource(const download::DownloadItem& item);
 
+// Whether an extension started the download, as chrome.downloads.download()
+// does.
+bool IsStartedByExtension(const download::DownloadItem& item);
+
 }  // namespace off_store_installs
 
 #endif  // CHROME_BROWSER_OFF_STORE_INSTALLS_OFF_STORE_INSTALL_SOURCES_H_

@@ -33,9 +33,13 @@ bool IsEdgeCdnPackage(const GURL& url) {
 
 }  // namespace
 
-bool IsOffStoreInstallSource(const download::DownloadItem& item) {
+bool IsStartedByExtension(const download::DownloadItem& item) {
   const std::optional<url::Origin>& initiator = item.GetRequestInitiator();
-  if (initiator && initiator->scheme() == extensions::kExtensionScheme) {
+  return initiator && initiator->scheme() == extensions::kExtensionScheme;
+}
+
+bool IsOffStoreInstallSource(const download::DownloadItem& item) {
+  if (IsStartedByExtension(item)) {
     return true;
   }
   // A store's download starts at the store and ends at its CDN: Opera's "Add

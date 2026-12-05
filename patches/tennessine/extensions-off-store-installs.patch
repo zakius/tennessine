@@ -1,7 +1,9 @@
 # Extensions from Opera's and Edge's add-on stores, and those an extension downloads, install
 # after the usual prompt without the Chrome Web Store's signature
 # (src/chrome/browser/off_store_installs): download_crx_util.cc asks it, and the URL loader
-# throttles give Opera's store a desktop Opera's user agent, so it offers "Add to Opera".
+# throttles give Opera's store a desktop Opera's user agent, so it offers "Add to Opera". An
+# extension's download skips the warning for a file that might be harmful, which Android has no
+# tab to show (download_target_determiner.cc).
 # Our own code, written for tennessine.
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
@@ -64,3 +66,25 @@
           extensions::ExtensionManagementFactory::GetForBrowserContext(profile)
               ->IsOffstoreInstallAllowed(item.GetURL(), item.GetReferrerUrl());
  }
+--- a/chrome/browser/download/download_target_determiner.cc
++++ b/chrome/browser/download/download_target_determiner.cc
+@@ -58,6 +58,7 @@
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+ #include "chrome/browser/extensions/firefox_xpi_installer.h"
++#include "chrome/browser/off_store_installs/off_store_install_sources.h"
+ #include "extensions/browser/webstore_installer.h"
+ #include "extensions/common/feature_switch.h"
+ #endif
+@@ -1365,7 +1366,10 @@
+ 
+   // User-initiated extension downloads from pref-whitelisted sources are not
+   // considered dangerous.
+-  if (download_->HasUserGesture() &&
++  // tennessine: nor are an extension's own, which on Android have no tab to
++  // show the warning in. The install prompt still asks.
++  if ((download_->HasUserGesture() ||
++       off_store_installs::IsStartedByExtension(*download_)) &&
+       download_crx_util::IsTrustedExtensionDownload(GetProfile(), *download_)) {
+     return DownloadFileType::NOT_DANGEROUS;
+   }
