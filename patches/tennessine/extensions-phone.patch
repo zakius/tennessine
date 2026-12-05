@@ -55,7 +55,7 @@
 +  // "Save as" in the context menu, and submenus in the app menu.
 +  feature_overrides.EnableFeature(download::features::kEnableDownloadSaveAsContextMenu);
 +  feature_overrides.EnableFeature(chrome::android::kSubmenusInAppMenu);
-+  // An extension from outside the Chrome Web Store, uBlock Origin's installer or
++  // An extension from outside the Chrome Web Store, such as one from
 +  // addons.mozilla.org, is no reason for Safety Check to offer removing it.
 +  feature_overrides.DisableFeature(features::kSafetyHubExtensionsOffStoreTrigger);
    // Desktop-first features which are past incubation should either end up here,
