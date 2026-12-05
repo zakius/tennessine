@@ -28,7 +28,10 @@ import org.chromium.components.user_prefs.UserPrefs;
  * Setup's privacy opt-ins, which Settings > Privacy and security has too (PrivacyOptInSwitch), as
  * oganesson's. Use defaults resets them; Paranoid mode turns them all on. Third-party cookies are
  * blocked from the start, as in oganesson, from Helium's defaults (modify-default-prefs); the
- * others start off.
+ * others start off. WebRTC's local address stays at Chromium's default, as oganesson's does: here
+ * a page sees it as a random .local name, and its real value only with camera or microphone
+ * access. Hiding it leaves a page no candidate on the local network, so two tabs, or two devices
+ * on one network, connect only through a public address or a relay, often not at all.
  */
 @NullMarked
 public final class PrivacyOptIns {
@@ -75,7 +78,8 @@ public final class PrivacyOptIns {
             case BLOCK_THIRD_PARTY_COOKIES:
                 return "Sites can't use cookies to follow you across other sites.";
             case HIDE_IP_FROM_WEBRTC:
-                return "Video calls and other WebRTC pages see only your public address.";
+                return "Video calls and other WebRTC pages see only your public address. A"
+                        + " call within your local network may then fail to connect.";
             case DO_NOT_TRACK:
                 return "Sites decide what to do with it, and most ignore it.";
             default:
