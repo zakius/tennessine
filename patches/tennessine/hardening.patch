@@ -1,0 +1,32 @@
+# Privacy > Hardening (src/chrome/browser/hardening/android), for dubna's hardening opt-ins: its
+# library joins chrome_java, its JNI joins the browser, and its row goes after the JavaScript
+# optimizer's, whose default its JIT switch sets.
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1062,6 +1062,7 @@
+     "//chrome/browser/app_links/platform",
+     "//chrome/browser/containers/platform",
+     "//chrome/browser/hardening",
++    "//chrome/browser/hardening/android",
+     ":browser_process_platform_part",
+     ":buildflags",
+     ":chained_back_navigation_tracker",
+--- a/chrome/android/tennessine_java.gni
++++ b/chrome/android/tennessine_java.gni
+@@ -26,4 +26,5 @@
+   "//chrome/browser/history_saving/android:java",
+   "//chrome/browser/app_icon/android:java",
+   "//chrome/browser/clear_on_exit/android:java",
++  "//chrome/browser/hardening/android:java",
+ ]
+--- a/chrome/android/java/res/xml/privacy_preferences.xml
++++ b/chrome/android/java/res/xml/privacy_preferences.xml
+@@ -86,6 +86,8 @@
+         android:key="javascript_optimizer"
+         android:title="@string/website_settings_privacy_and_security_javascript_optimizer_row_label"
+         android:fragment="org.chromium.components.browser_ui.site_settings.SingleCategorySettings" />
++    <org.chromium.chrome.browser.hardening.HardeningLink
++        android:key="hardening" />
+     <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+         android:key="can_make_payment"
+         android:title="@string/can_make_payment_title"

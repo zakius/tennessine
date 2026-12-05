@@ -1,0 +1,48 @@
+# Copyright 2026 The tennessine Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# dubna's hardening opt-ins (chrome/browser/hardening) for setup and Settings >
+# Privacy and security > Hardening. The Java joins chrome_java through
+# tennessine_java.gni, and the browser depends on the JNI
+# (tennessine/hardening.patch).
+
+import("//build/config/android/rules.gni")
+import("//third_party/jni_zero/jni_zero.gni")
+
+generate_jni("jni_headers") {
+  sources = [ "java/src/org/chromium/chrome/browser/hardening/HardeningBridge.java" ]
+}
+
+android_library("java") {
+  srcjar_deps = [ ":jni_headers" ]
+  sources = [
+    "java/src/org/chromium/chrome/browser/hardening/HardeningBridge.java",
+    "java/src/org/chromium/chrome/browser/hardening/HardeningLink.java",
+    "java/src/org/chromium/chrome/browser/hardening/HardeningSettings.java",
+    "java/src/org/chromium/chrome/browser/hardening/HardeningSwitch.java",
+  ]
+  deps = [
+    "//base:base_java",
+    "//base:supplier_java",
+    "//build/android:build_java",
+    "//chrome/browser/profiles/android:java",
+    "//chrome/browser/settings:java",
+    "//components/browser_ui/settings/android:java",
+    "//third_party/androidx:androidx_preference_preference_java",
+    "//third_party/jni_zero:jni_zero_java",
+  ]
+}
+
+source_set("android") {
+  sources = [ "hardening_bridge.cc" ]
+  deps = [
+    ":jni_headers",
+    "//base",
+    "//chrome/app:oganesson_strings",
+    "//chrome/browser/hardening",
+    "//chrome/browser/lifetime",
+    "//chrome/browser/profiles:profile",
+    "//ui/base",
+  ]
+}

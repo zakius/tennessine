@@ -23,6 +23,8 @@ import org.chromium.chrome.browser.browser_traffic.BrowserTrafficBridgeJni;
 import org.chromium.chrome.browser.browser_traffic.BrowserTrafficSettings;
 import org.chromium.chrome.browser.browser_traffic.UpdateListsPreference;
 import org.chromium.chrome.browser.flags.ChromeSwitches;
+import org.chromium.chrome.browser.hardening.HardeningBridgeJni;
+import org.chromium.chrome.browser.hardening.HardeningSettings;
 import org.chromium.chrome.browser.settings.ChromeBaseSettingsFragment;
 import org.chromium.chrome.browser.settings.SettingsNavigationFactory;
 import org.chromium.components.browser_ui.settings.ChromeBaseListPreference;
@@ -32,7 +34,7 @@ import org.chromium.components.browser_ui.settings.TextMessagePreference;
 
 /**
  * Setup, as oganesson's chrome://settings/setup: what the browser does by itself, chosen before it
- * does any of it. Until setup is finished (dubna's browser_traffic::SetupFinished), every browser
+ * does any of it, and the privacy and hardening opt-ins. Until setup is finished (dubna's browser_traffic::SetupFinished), every browser
  * traffic row is held, so the browser contacts only the pages the user opens. Startup opens it
  * over the first tab until then; Settings > About runs it again. Each page shows the settings as
  * they are, so a profile from before setup sees its own choices. It finishes in one of three
@@ -41,12 +43,12 @@ import org.chromium.components.browser_ui.settings.TextMessagePreference;
  */
 @NullMarked
 public class SetupSettings extends ChromeBaseSettingsFragment {
-    // The pages, in order. The hardening opt-ins, when they come, get a page of their own after
-    // Privacy, and Paranoid mode turns them on.
+    // The pages, in order.
     private static final int WELCOME = 0;
     private static final int TRAFFIC = 1;
     private static final int PRIVACY = 2;
-    private static final int LAST = PRIVACY;
+    private static final int HARDENING = 3;
+    private static final int LAST = HARDENING;
 
     private static final String PAGE_KEY = "setup_page";
 
@@ -119,8 +121,10 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
         } else {
             if (mPage == TRAFFIC) {
                 addTraffic(screen);
-            } else {
+            } else if (mPage == PRIVACY) {
                 addPrivacy(screen);
+            } else {
+                addHardening(screen);
             }
             addFooter(screen);
         }
@@ -138,7 +142,7 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
                 screen,
                 "Use defaults",
                 "Browser traffic Direct: everything stays current, straight from each source."
-                        + " Privacy options as they come.",
+                        + " Privacy and hardening options as they come.",
                 () -> {
                     useDefaults();
                     finish();
@@ -146,8 +150,8 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
         addButton(
                 screen,
                 "Paranoid mode",
-                "Browser traffic Shut in: nothing downloads unless you ask. Every privacy option"
-                        + " on.",
+                "Browser traffic Shut in: nothing downloads unless you ask. Every privacy and"
+                        + " hardening option on.",
                 () -> {
                     paranoid();
                     finish();
@@ -205,6 +209,14 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
         }
     }
 
+    private void addHardening(PreferenceScreen screen) {
+        addText(
+                screen,
+                HardeningBridgeJni.get().getPageTitle(),
+                HardeningBridgeJni.get().getIntro());
+        HardeningSettings.addItems(screen, getProfile());
+    }
+
     private void addFooter(PreferenceScreen screen) {
         ChromeBasePreferenceCategory footer =
                 new ChromeBasePreferenceCategory(screen.getContext(), null);
@@ -236,6 +248,7 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
         for (int optIn = 0; optIn < PrivacyOptIns.COUNT; optIn++) {
             PrivacyOptIns.reset(getProfile(), optIn);
         }
+        HardeningBridgeJni.get().setAll(false, getProfile());
     }
 
     private void paranoid() {
@@ -243,14 +256,20 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
         for (int optIn = 0; optIn < PrivacyOptIns.COUNT; optIn++) {
             PrivacyOptIns.set(getProfile(), optIn, true);
         }
+        HardeningBridgeJni.get().setAll(true, getProfile());
     }
 
     private void finish() {
         BrowserTrafficBridgeJni.get().finishSetup();
+        // Settings > Privacy and security > Hardening has Restart now.
+        String restart =
+                HardeningBridgeJni.get().anyNeedsRestart()
+                        ? " " + HardeningBridgeJni.get().getRestartPending()
+                        : "";
         Toast.makeText(
                         requireContext(),
-                        "Setup finished. Settings keeps each choice.",
-                        Toast.LENGTH_SHORT)
+                        "Setup finished. Settings keeps each choice." + restart,
+                        Toast.LENGTH_LONG)
                 .show();
         requireActivity().finish();
     }
