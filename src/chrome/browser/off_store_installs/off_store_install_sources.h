@@ -13,9 +13,10 @@ namespace off_store_installs {
 
 // Whether a downloaded .crx may install without the Chrome Web Store's
 // signature (download_crx_util::OffStoreInstallAllowedByPrefs()): one that
-// an extension downloads, such as an extension installer's, and one whose
-// download starts over https at Opera's or Edge's add-on store. The install
-// prompt still asks the user, as for the Chrome Web Store.
+// an extension downloads, such as an extension installer's, one whose
+// download starts over https at Opera's or Edge's add-on store, and one from
+// Edge's CDN. The install prompt still asks the user, as for the Chrome Web
+// Store.
 bool IsOffStoreInstallSource(const download::DownloadItem& item);
 
 }  // namespace off_store_installs

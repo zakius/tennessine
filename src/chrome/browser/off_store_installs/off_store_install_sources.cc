@@ -22,6 +22,17 @@ namespace {
 constexpr const char* kStoreHosts[] = {"addons.opera.com",
                                        "edge.microsoft.com"};
 
+// Edge's CDN, which its package URL redirects to over plain http, such as
+// http://msedgeextensions.f.tlu.dl.delivery.mp.microsoft.com/
+// filestreamingservice/files/<file>. HTTPS-First mode stops the redirect, and
+// its "Continue to site" starts the download again from here.
+bool IsEdgeCdnPackage(const GURL& url) {
+  return url.SchemeIsHTTPOrHTTPS() &&
+         url.host().starts_with("msedgeextensions.") &&
+         url.DomainIs("delivery.mp.microsoft.com") &&
+         url.path().starts_with("/filestreamingservice/files/");
+}
+
 }  // namespace
 
 bool IsOffStoreInstallSource(const download::DownloadItem& item) {
@@ -30,6 +41,9 @@ bool IsOffStoreInstallSource(const download::DownloadItem& item) {
     return true;
   }
   const GURL& url = item.GetOriginalUrl();
+  if (IsEdgeCdnPackage(url)) {
+    return true;
+  }
   if (!url.SchemeIs(url::kHttpsScheme)) {
     return false;
   }
