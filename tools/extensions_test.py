@@ -12,8 +12,9 @@ need:
 - finds SharedArrayBuffer in the split mode extension's background page;
 - searches from the address bar, which must reach the extension's search
   engine, and taps Home, which must open its home page;
-- opens a new tab, which shows the extension's new tab page, and restarts the
-  browser: the restored tab shows it again, not an error;
+- opens a new tab, which shows the extension's new tab page, keeps the page
+  at Chromium's "Did you mean to change this page?" if it asks, and restarts
+  the browser: the restored tab shows it again, not an error;
 - lets the split mode extension into incognito, opens an incognito tab after
   the restart, and finds its incognito background page next to its own;
   then closes and opens incognito tabs a few times (the incognito profile
@@ -227,8 +228,24 @@ def run_home(server):
 
 
 def new_tab_page(overrides_id):
+    """The tab that shows the extension's new tab page. DevTools lists it by the
+    address bar's chrome://newtab/, so the page's own location tells."""
     url = f'chrome-extension://{overrides_id}/newtab.html'
-    return next((t for t in targets() if t['type'] == 'page' and t['url'] == url), None)
+    for target in targets():
+        if target['type'] == 'page' and target['url'] in ('chrome://newtab/', url):
+            if evaluate(target, 'location.href') == url:
+                return target
+    return None
+
+
+def keep_new_tab_page():
+    """Answers Chromium's "Did you mean to change this page?" with "Keep it" when
+    it shows, which depends on what the profile has seen before."""
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        if tap_text('Keep it'):
+            return
+        time.sleep(1)
 
 
 def run_new_tab_page(overrides_id):
@@ -238,10 +255,12 @@ def run_new_tab_page(overrides_id):
     target = wait_for(lambda: new_tab_page(overrides_id), 30, "the extension's new tab page")
     wait_for(lambda: evaluate(target, 'document.title') == 'Extension new tab', 30,
              'it to load')
+    keep_new_tab_page()
     restart()
     target = wait_for(lambda: new_tab_page(overrides_id), 30, 'the restored new tab page')
     wait_for(lambda: evaluate(target, 'document.title') == 'Extension new tab', 30,
              'the restored new tab page to load')
+    keep_new_tab_page()
 
 
 def incognito_pages():
