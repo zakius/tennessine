@@ -7,9 +7,9 @@ Five test extensions with a toolbar button load with --load-extension, in
 developer mode, which unpacked extensions need, and are pinned. In portrait and
 in landscape, the location bar must keep at least 120dp, or a quarter of the
 screen's width where that is wider, and the extensions menu button must show.
-Landscape, being wider, must show at least as many of the extensions' buttons
-as portrait. It puts developer mode and the rotation back, removes the command
-line and the extensions at the end. With APK, it first installs that build
+Portrait must show fewer than all five of their buttons, and landscape, being
+wider, at least one and as many as portrait. It puts developer mode and the
+rotation back, removes the command line and the extensions at the end. With APK, it first installs that build
 over the installed one (an x86_64 build for the emulator:
 ./tennessine.py build x64).
 
@@ -91,6 +91,7 @@ def main():
     if args.apk:
         adb('install', '-r', args.apk)
     rotation = shell('settings get system accelerometer_rotation').strip()
+    user_rotation = shell('settings get system user_rotation').strip()
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -119,12 +120,16 @@ def main():
                 except AssertionError as error:
                     failures.append(name)
                     print(f'FAIL: {name}: {error}')
-            if len(shown) == 2 and shown['landscape'] < shown['portrait']:
+            if shown.get('portrait') == COUNT:
+                failures.append('portrait')
+                print(f'FAIL: portrait shows all {COUNT} buttons, so nothing was fitted')
+            landscape = shown.get('landscape')
+            if landscape is not None and (landscape < 1 or landscape < shown.get('portrait', 0)):
                 failures.append('landscape')
                 print(f'FAIL: landscape shows {shown["landscape"]} buttons,'
-                      f' portrait {shown["portrait"]}')
+                      f' portrait {shown.get("portrait")}')
         finally:
-            shell('settings put system user_rotation 0')
+            shell(f'settings put system user_rotation {user_rotation}')
             shell(f'settings put system accelerometer_rotation {rotation}')
             developer_mode(was_developer_mode)
             shell(f'rm -rf {COMMAND_LINE} {EXTENSIONS}')

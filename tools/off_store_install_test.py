@@ -321,10 +321,12 @@ def run_edge_store(server, addon_id):
     tap_link(EDGE_STORE_PAGE)
     page_agent = server.edge_store_user_agents[0] if server.edge_store_user_agents else ''
     assert 'Mobile' not in page_agent, f"Edge's store got {page_agent!r}"
-    # Chromium's warning about a file over plain http, which an https page's
-    # download gets; without the package URL's run before, HTTPS-First mode's.
-    wait_for(lambda: shows_text('Add extension')
-             or (tap_text(r'Keep|Continue to site|Download anyway') and False),
+    # The package URL's run had HTTPS-First mode allow the CDN, so this is
+    # Chromium's warning about a file over plain http that an https page's
+    # download gets (extensions-edge-package-warning.patch).
+    wait_for(lambda: tap_text(r'Keep'), 60, 'the warning about a file over plain http')
+    # Perhaps the warning that the file might be harmful too.
+    wait_for(lambda: shows_text('Add extension') or (tap_text(r'Download anyway') and False),
              60, 'the install prompt')
     expect_install(addon_id)
 
@@ -338,14 +340,16 @@ def run_installer(installer_id, addon_id, crx_url=INSTALLED_CRX):
     expect_install(addon_id)
 
 
-def run_overlay(installer_id, addon_id):
-    """The install prompt takes a tap under another app's overlay."""
+def run_overlay(folder, installer_id, addon_id):
+    """The install prompt takes a tap under another app's overlay, the test app
+    that it builds in FOLDER."""
+    overlay_app.install(folder)
     overlay_app.show()
     try:
         shell(f'am start -a android.intent.action.VIEW -d {LOCATION_PAGE} {PACKAGE}')
         wait_for(lambda: shows_text('Never allow'), 60, 'the location permission dialog')
         time.sleep(3)  # past the dialog's tap protection
-        tap_text(r'Never allow')
+        assert tap_text(r'Never allow'), 'no Never allow to tap'
         time.sleep(3)
         assert shows_text('Never allow'), \
             'the permission dialog took a tap under the overlay, so the overlay covers nothing'
@@ -394,7 +398,6 @@ def main():
         installer_id = extension_id(installer_key)
         shell(f'rm -rf {INSTALLER}')  # adb push puts a folder inside one that's there
         adb('push', str(installer_extension(tmp / 'installer', installer_key)), INSTALLER)
-        overlay_app.install(tmp / 'overlay')
         port = server.server_address[1]
         http_port = http_server.server_address[1]
         for forwarded in (port, http_port):
@@ -414,7 +417,7 @@ def main():
                 ("Edge's store's Get button", lambda: run_edge_store(server, ids['edge_get'])),
                 ('an extension', lambda: run_installer(installer_id, ids['installed'])),
                 ("the prompt under another app's overlay",
-                 lambda: run_overlay(installer_id, ids['overlay'])),
+                 lambda: run_overlay(tmp / 'overlay-app', installer_id, ids['overlay'])),
                 ('another site', lambda: run_other(ids['other'])))
         try:
             for name, run in runs:

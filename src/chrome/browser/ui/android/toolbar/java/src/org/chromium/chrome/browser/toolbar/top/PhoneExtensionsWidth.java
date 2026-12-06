@@ -17,7 +17,8 @@ import org.chromium.chrome.browser.toolbar.extensions.ExtensionsToolbarCoordinat
  * Fits the extensions' buttons into a phone's toolbar, as ToolbarTablet's width consumers do on a
  * tablet. The location bar keeps at least 120dp, or a quarter of the toolbar where that is wider,
  * as in landscape. Pinned extensions that don't fit in what the other buttons leave are in the
- * extensions menu, as on desktop.
+ * extensions menu, as on desktop. The extensions menu's button shows even without room: it is the
+ * toolbar's way to them.
  */
 @NullMarked
 final class PhoneExtensionsWidth {
@@ -30,8 +31,7 @@ final class PhoneExtensionsWidth {
     static void fit(View toolbar, ExtensionsToolbarCoordinator extensions, int toolbarWidth) {
         View container = toolbar.findViewById(R.id.extensions_toolbar_container);
         if (container == null || !(container.getParent() instanceof View parent)) return;
-        // Hidden in Settings > Toolbar layout, or with the other buttons while the location bar
-        // has focus: they keep their place for when they show again.
+        // Hidden in Settings > Toolbar layout.
         if (parent.getVisibility() == View.GONE) return;
 
         // The start side as ToolbarPhone lays it out: its buttons there overlap.
@@ -48,15 +48,17 @@ final class PhoneExtensionsWidth {
         float density = toolbar.getResources().getDisplayMetrics().density;
         int locationBar = Math.max((int) (MIN_LOCATION_BAR_WIDTH_DP * density), toolbarWidth / 4);
         int available = toolbarWidth - locationBar - otherButtons;
+        ToolbarWidthConsumer menuButton = extensions.getMenuButtonWidthConsumer();
         // In ToolbarUtils.RANKED_TOOLBAR_COMPONENTS' order.
         ToolbarWidthConsumer[] consumers = {
             extensions.getPoppedOutActionWidthConsumer(),
-            extensions.getMenuButtonWidthConsumer(),
+            menuButton,
             extensions.getRequestAccessButtonWidthConsumer(),
             extensions.getActionListWidthConsumer()
         };
         for (ToolbarWidthConsumer consumer : consumers) {
-            available -= consumer.updateVisibility(Math.max(0, available));
+            int width = consumer == menuButton ? Integer.MAX_VALUE : Math.max(0, available);
+            available -= consumer.updateVisibility(width);
         }
     }
 

@@ -26,13 +26,6 @@ namespace {
 // for, and the install happens outside the page anyway. A function of Edge's
 // major version, so that it adds no global to the page.
 constexpr char kScript[] = R"((version) => {
-  const brands =
-      Object.getOwnPropertyDescriptor(NavigatorUAData.prototype, 'brands').get;
-  Object.defineProperty(NavigatorUAData.prototype, 'brands', {
-    get() {
-      return [...brands.call(this), {brand: 'Microsoft Edge', version}];
-    },
-  });
   const later = (callback, ...results) => {
     if (callback) setTimeout(() => callback(...results));
   };
@@ -47,6 +40,13 @@ constexpr char kScript[] = R"((version) => {
     },
     isInIncognitoMode: (callback) => later(callback, false),
   };
+  const brands =
+      Object.getOwnPropertyDescriptor(NavigatorUAData.prototype, 'brands').get;
+  Object.defineProperty(NavigatorUAData.prototype, 'brands', {
+    get() {
+      return [...brands.call(this), {brand: 'Microsoft Edge', version}];
+    },
+  });
 })";
 
 }  // namespace

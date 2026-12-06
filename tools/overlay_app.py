@@ -14,8 +14,6 @@ PACKAGE = 'org.tennessine.overlaytest'
 CHROMIUM = Path(__file__).resolve().parents[1] / 'work/build/tennessine/chromium/src'
 JDK = CHROMIUM / 'third_party/jdk/current/bin'
 SDK = CHROMIUM / 'third_party/android_sdk/public'
-BUILD_TOOLS = SDK / 'build-tools/37.0.0'
-ANDROID_JAR = SDK / 'platforms/android-37.2/android.jar'
 
 MANIFEST = f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="{PACKAGE}">
@@ -60,31 +58,37 @@ public class Overlay extends Activity {{
 def build(folder):
     """Builds the app in FOLDER; returns the APK's path."""
     env = {**os.environ, 'PATH': f'{JDK}:{os.environ["PATH"]}'}
+    build_tools = max(SDK.glob('build-tools/*'))
+    android_jar = max(SDK.glob('platforms/android-*')) / 'android.jar'
 
     def run(*args):
-        subprocess.run([str(arg) for arg in args], check=True, capture_output=True, env=env)
+        result = subprocess.run([str(arg) for arg in args], capture_output=True, text=True,
+                                env=env)
+        if result.returncode:
+            raise RuntimeError(f'{Path(args[0]).name} failed: {result.stdout}{result.stderr}')
 
+    folder.mkdir()
     (folder / 'AndroidManifest.xml').write_text(MANIFEST)
     source = folder / 'src' / PACKAGE.replace('.', '/') / 'Overlay.java'
     source.parent.mkdir(parents=True)
     source.write_text(SOURCE)
-    run(JDK / 'javac', '-source', '17', '-target', '17', '-nowarn', '-classpath', ANDROID_JAR,
+    run(JDK / 'javac', '-source', '17', '-target', '17', '-nowarn', '-classpath', android_jar,
         '-d', folder / 'classes', source)
-    run(BUILD_TOOLS / 'd8', '--min-api', '26', '--lib', ANDROID_JAR, '--output', folder,
+    run(build_tools / 'd8', '--min-api', '26', '--lib', android_jar, '--output', folder,
         *(folder / 'classes').rglob('*.class'))
     unsigned = folder / 'unsigned.apk'
-    run(BUILD_TOOLS / 'aapt2', 'link', '--manifest', folder / 'AndroidManifest.xml',
-        '-I', ANDROID_JAR, '--min-sdk-version', '26', '--target-sdk-version', '35',
+    run(build_tools / 'aapt2', 'link', '--manifest', folder / 'AndroidManifest.xml',
+        '-I', android_jar, '--min-sdk-version', '26', '--target-sdk-version', '35',
         '-o', unsigned)
     with zipfile.ZipFile(unsigned, 'a') as apk:
         apk.write(folder / 'classes.dex', 'classes.dex')
     aligned = folder / 'aligned.apk'
-    run(BUILD_TOOLS / 'zipalign', '-p', '-f', '4', unsigned, aligned)
+    run(build_tools / 'zipalign', '-p', '-f', '4', unsigned, aligned)
     keystore = folder / 'test.keystore'
     run(JDK / 'keytool', '-genkeypair', '-keystore', keystore, '-storepass', 'overlay',
         '-alias', 'overlay', '-keyalg', 'RSA', '-dname', 'CN=Overlay test', '-validity', '2')
     apk = folder / 'overlay.apk'
-    run(BUILD_TOOLS / 'apksigner', 'sign', '--ks', keystore, '--ks-pass', 'pass:overlay',
+    run(build_tools / 'apksigner', 'sign', '--ks', keystore, '--ks-pass', 'pass:overlay',
         '--out', apk, aligned)
     return apk
 

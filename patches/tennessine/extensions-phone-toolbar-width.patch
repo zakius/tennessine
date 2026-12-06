@@ -1,6 +1,7 @@
 # The extensions' buttons fit a phone's toolbar, as ToolbarTablet fits them on a tablet: the
-# location bar keeps at least 120dp, or a quarter of the toolbar, and pinned extensions without
-# room stay in the extensions menu (src/.../toolbar/top/PhoneExtensionsWidth.java). Several pinned
+# location bar keeps at least 120dp, or a quarter of the toolbar, pinned extensions without room
+# stay in the extensions menu, and its button always shows
+# (src/.../toolbar/top/PhoneExtensionsWidth.java). Several pinned
 # extensions, which "Pin new extensions to Toolbar" adds, crushed the location bar.
 # Our own code, written for tennessine.
 --- a/chrome/browser/ui/android/toolbar/BUILD.gn
