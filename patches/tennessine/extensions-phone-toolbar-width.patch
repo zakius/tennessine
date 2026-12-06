@@ -1,0 +1,58 @@
+# The extensions' buttons fit a phone's toolbar, as ToolbarTablet fits them on a tablet: the
+# location bar keeps at least 120dp, or a quarter of the toolbar, and pinned extensions without
+# room stay in the extensions menu (src/.../toolbar/top/PhoneExtensionsWidth.java). Several pinned
+# extensions, which "Pin new extensions to Toolbar" adds, crushed the location bar.
+# Our own code, written for tennessine.
+--- a/chrome/browser/ui/android/toolbar/BUILD.gn
++++ b/chrome/browser/ui/android/toolbar/BUILD.gn
+@@ -207,6 +207,7 @@ android_library("core_java") {
+     "java/src/org/chromium/chrome/browser/toolbar/top/NavigationPopup.java",
+     "java/src/org/chromium/chrome/browser/toolbar/top/OptionalBrowsingModeButtonController.java",
+     "java/src/org/chromium/chrome/browser/toolbar/top/PhoneCaptureStateToken.java",
++    "java/src/org/chromium/chrome/browser/toolbar/top/PhoneExtensionsWidth.java",
+     "java/src/org/chromium/chrome/browser/toolbar/top/ResourceFactory.java",
+     "java/src/org/chromium/chrome/browser/toolbar/top/TabSwitcherActionMenuCoordinator.java",
+     "java/src/org/chromium/chrome/browser/toolbar/top/TabletCaptureStateToken.java",
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -88,6 +88,7 @@ import org.chromium.chrome.browser.toolbar.ToolbarTabController;
+ import org.chromium.chrome.browser.toolbar.ToolbarVariationUtils;
+ import org.chromium.chrome.browser.toolbar.back_button.BackButtonCoordinator;
+ import org.chromium.chrome.browser.toolbar.download_button.DownloadButtonCoordinator;
++import org.chromium.chrome.browser.toolbar.extensions.ExtensionsToolbarCoordinator;
+ import org.chromium.chrome.browser.toolbar.forward_button.ForwardButtonCoordinator;
+ import org.chromium.chrome.browser.toolbar.home_button.HomeButtonCoordinator;
+ import org.chromium.chrome.browser.toolbar.menu_button.MenuButtonCoordinator;
+@@ -165,6 +166,8 @@ public class ToolbarPhone extends ToolbarLayout
+     private ViewGroup mToolbarButtonsContainer;
+     // tennessine: holds the items ordered before the location bar.
+     private ViewGroup mToolbarStartButtonsContainer;
++    // tennessine: fits the extensions' buttons into the toolbar (PhoneExtensionsWidth).
++    private @Nullable ExtensionsToolbarCoordinator mExtensionsToolbarCoordinator;
+     private @MonotonicNonNull OptionalButtonCoordinator mOptionalButtonCoordinator;
+     // Non-null after inflation occurs.
+     private ImageView mHomeButton;
+@@ -700,6 +703,12 @@ public class ToolbarPhone extends ToolbarLayout
+         return super.onTouchEvent(ev);
+     }
+ 
++    @Override
++    public void setExtensionsToolbarCoordinator(
++            @Nullable ExtensionsToolbarCoordinator extensionsToolbarCoordinator) {
++        mExtensionsToolbarCoordinator = extensionsToolbarCoordinator;
++    }
++
+     @Override
+     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+         // In case the call came from the handler after we destroyed the dependencies, skip the work
+@@ -708,6 +717,10 @@ public class ToolbarPhone extends ToolbarLayout
+             super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+             return;
+         }
++        if (mExtensionsToolbarCoordinator != null) {
++            PhoneExtensionsWidth.fit(
++                    this, mExtensionsToolbarCoordinator, MeasureSpec.getSize(widthMeasureSpec));
++        }
+         if (!mDisableLocationBarRelayout) {
+             super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+ 
