@@ -40,7 +40,9 @@ import time
 from pathlib import Path
 
 from screenshots import ADB, DATA, PACKAGE, UBLOCK, adb, devtools, shell
+from ublock_test import evaluate
 from xpi_install_test import shows_text, tap_text, wait_for
+from xpi_install_test import targets as listed_targets
 
 BACKUP = '/data/local/tmp/setup-test-profile.tar'
 COMMAND_LINE = '/data/local/tmp/chrome-command-line'
@@ -112,8 +114,7 @@ def link_in_incognito(tag, cold=False, uncached=False):
     """Opens a link as another app does (adb's shell), into the running
     browser or, with COLD, one it starts, with UNCACHED without the policies
     it cached for its start (PolicyCache); whether its page is in another browser
-    context than uBlock Origin's background page, the regular profile's: in
-    incognito."""
+    context than the regular profile's: in incognito."""
     def targets():
         try:
             session = devtools()
@@ -125,10 +126,21 @@ def link_in_incognito(tag, cold=False, uncached=False):
         return found
 
     def regular():
-        return wait_for(
-            lambda: {t['browserContextId'] for t in targets()
-                     if t['url'].startswith(f'chrome-extension://{UBLOCK}/')},
-            60, "uBlock Origin's background page")
+        """The regular profile's browser context: its uBlock Origin background
+        page's. uBlock Origin's split incognito mode gives incognito one too."""
+        def find():
+            listed = {t['id']: t for t in listed_targets()}
+            for target in targets():
+                page = listed.get(target['targetId'])
+                if not page or not target['url'].startswith(f'chrome-extension://{UBLOCK}/'):
+                    continue
+                try:
+                    if evaluate(page, 'chrome.extension.inIncognitoContext') is False:
+                        return target['browserContextId']
+                except OSError:
+                    pass  # closed meanwhile
+            return None
+        return wait_for(find, 60, "uBlock Origin's background page")
 
     if cold:
         shell(f'am force-stop {PACKAGE}')
@@ -143,7 +155,7 @@ def link_in_incognito(tag, cold=False, uncached=False):
         lambda: next((t['browserContextId'] for t in targets()
                       if t['url'] in (f'http://{address}', f'https://{address}')), None),
         60, 'the page')
-    return page not in regular()
+    return page != regular()
 
 
 def hardening(on):
