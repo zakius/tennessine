@@ -26,9 +26,13 @@ KEEP = ('components/external_intents/android/java/src/org/chromium/components/ex
         'ExternalNavigationHandler.java',)
 # Helium's list has the real-time URL allowlist's build check, which Android builds run and
 # desktop ones don't: it looks for the hash of a host it names in the allowlist, which keeps the
-# real hosts' hashes, so with the host substituted the build fails.
+# real hosts' hashes, so with the host substituted the build fails. And install-build-deps.py:
+# build_image() in tennessine.py copies it from the tree as the last build left it, and a prepare
+# runs it again when that copy differs from the reset tree's. With a substituted copy every
+# prepare ran it, and with the build run as the user (docker's -u) its sudo failed.
 SKIP = ('components/safe_browsing/content/resources/real_time_url_checks_allowlist/'
-        'validation_utils.py',)
+        'validation_utils.py',
+        'build/install-build-deps.py')
 
 
 def apply(src):
