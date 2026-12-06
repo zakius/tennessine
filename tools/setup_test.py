@@ -14,16 +14,24 @@ profile, and finishes setup in one of its three ways.
   A profile that never finished setup, with browser traffic set before (Through
   my server, as an earlier build saved it): setup opens with that preset
   chosen; Keep these choices and finish, on its Browser traffic page, waits
-  for the server to answer Test, then finishes it with the preset kept.
+  for the server to answer Test, and the answer outlives a font size change,
+  which recreates the activity; then finishes it with the preset kept.
+  Paranoid mode while a policy turns incognito off: a link from another app
+  opens in a regular tab, not nowhere, whether the browser runs or the link
+  starts it, also with incognito in its own window, as on a large screen. With
+  incognito in a tab, so does a link that starts the browser before it has
+  cached the policy, which only the tabbed activity then sees.
 
 traffic_test.py checks what the browser downloads before and after, and
 hardening_test.py what the hardening opt-ins do. The test
-saves the profile first and puts it back at the end.
+saves the profile first and puts it back at the end. The policy comes from the
+command line (--policy), which a userdebug build, as the emulator's, reads.
 
 Usage: tools/setup_test.py
 """
 import http.server
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -32,9 +40,12 @@ import time
 from pathlib import Path
 
 from screenshots import ADB, DATA, PACKAGE, UBLOCK, adb, devtools, shell
+from ublock_test import evaluate
 from xpi_install_test import shows_text, tap_text, wait_for
+from xpi_install_test import targets as listed_targets
 
 BACKUP = '/data/local/tmp/setup-test-profile.tar'
+COMMAND_LINE = '/data/local/tmp/chrome-command-line'
 LOCAL_STATE = f'{DATA}/app_chrome/Local State'
 PREFERENCES = f'{DATA}/app_chrome/Default/Preferences'
 SHARED_PREFS = f'{DATA}/shared_prefs/{PACKAGE}_preferences.xml'
@@ -99,20 +110,44 @@ def opens_setup():
         return False
 
 
-def link_in_incognito(tag):
-    """Opens a link as another app does (adb's shell); whether its page is in
-    another browser context than uBlock Origin's background page had before the
-    link, the regular profile's: in incognito."""
+def link_in_incognito(tag, cold=False, uncached=False):
+    """Opens a link as another app does (adb's shell), into the running
+    browser or, with COLD, one it starts, with UNCACHED without the policies
+    it cached for its start (PolicyCache); whether its page is in another browser
+    context than the regular profile's: in incognito."""
     def targets():
-        session = devtools()
+        try:
+            session = devtools()
+        except OSError:
+            # A browser that is starting has no DevTools socket yet.
+            return []
         found = session.call('Target.getTargets')['targetInfos']
         session.close()
         return found
 
-    regular = wait_for(
-        lambda: {t['browserContextId'] for t in targets()
-                 if t['url'].startswith(f'chrome-extension://{UBLOCK}/')},
-        60, "uBlock Origin's background page")
+    def regular():
+        """The regular profile's browser context: its uBlock Origin background
+        page's. uBlock Origin's split incognito mode gives incognito one too."""
+        def find():
+            listed = {t['id']: t for t in listed_targets()}
+            for target in targets():
+                page = listed.get(target['targetId'])
+                if not page or not target['url'].startswith(f'chrome-extension://{UBLOCK}/'):
+                    continue
+                try:
+                    if evaluate(page, 'chrome.extension.inIncognitoContext') is False:
+                        return target['browserContextId']
+                except OSError:
+                    pass  # closed meanwhile
+            return None
+        return wait_for(find, 60, "uBlock Origin's background page")
+
+    if cold:
+        shell(f'am force-stop {PACKAGE}')
+        if uncached:
+            shell(f'rm {DATA}/shared_prefs/Components.Policy.xml')
+    else:
+        regular()
     address = f'example.com/?outside-{tag}'
     shell(f"am start -a android.intent.action.VIEW -d 'http://{address}' -p {PACKAGE}")
     # The browser may upgrade it to https.
@@ -120,7 +155,7 @@ def link_in_incognito(tag):
         lambda: next((t['browserContextId'] for t in targets()
                       if t['url'] in (f'http://{address}', f'https://{address}')), None),
         60, 'the page')
-    return page not in regular
+    return page != regular()
 
 
 def hardening(on):
@@ -135,6 +170,22 @@ def hardening(on):
 
 def memory_tagging():
     return read_json(LOCAL_STATE).get('hardening', {}).get('memory_tagging', False)
+
+
+def link_opens(tag, cold=False, uncached=False):
+    """'incognito' or 'regular', where a link from another app opens, or
+    'nowhere'."""
+    try:
+        return 'incognito' if link_in_incognito(tag, cold, uncached) else 'regular'
+    except AssertionError:
+        return 'nowhere'
+
+
+def activity_object():
+    """The app's object of its activity on top, which a recreated activity
+    replaces."""
+    top = shell('dumpsys activity top')
+    return re.search(rf'ACTIVITY {PACKAGE}/.*\n\s*Local Activity (\w+)', top)[1]
 
 
 def check(failures, what, ok):
@@ -224,6 +275,18 @@ def kept(failures):
         wait_for(lambda: tap_text('Test the server'), 30, 'Test the server')
         check(failures, 'the server answers',
               saved(lambda: shows_text('Server answered.'), 'the answer'))
+        # Settings handles a rotation itself; a font size change recreates it.
+        scale = shell('settings get system font_scale').strip()
+        activity = activity_object()
+        shell(f'settings put system font_scale {1.3 if scale == "1.15" else 1.15}')
+        try:
+            wait_for(lambda: activity_object() != activity, 30, 'the activity to be recreated')
+            check(failures, 'a recreated activity keeps the answer',
+                  saved(lambda: shows_text('Server answered.'), 'the answer'))
+        finally:
+            shell('settings delete system font_scale' if scale == 'null'
+                  else f'settings put system font_scale {scale}')
+        time.sleep(5)
         wait_for(lambda: tap_text('Keep these choices and finish'), 30, 'Keep these choices')
         check(failures, 'finished, with the preset kept', saved(
             lambda: traffic().get('setup_finished')
@@ -232,6 +295,42 @@ def kept(failures):
     finally:
         server.shutdown()
         subprocess.run([ADB, 'reverse', '--remove', f'tcp:{SERVER_PORT}'], capture_output=True)
+
+
+def incognito_off(failures, window=False):
+    """With WINDOW, incognito opens in a window of its own, as on a large
+    screen."""
+    print('paranoid mode while a policy turns incognito off'
+          + (', incognito in its own window' if window else ''), flush=True)
+    # IncognitoModeAvailability 1: incognito is unavailable.
+    flags = ' --open-incognito-as-window' if window else ''
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp, 'command-line')
+        # In single quotes, the browser's reading of the file keeps the JSON's double ones.
+        path.write_text(f'''_ --policy='{{"IncognitoModeAvailability":1}}'{flags}\n''')
+        adb('push', str(path), COMMAND_LINE)
+    shell(f'chmod 644 {COMMAND_LINE}')
+    try:
+        fresh()
+        check(failures, 'startup opens setup', opens_setup())
+        wait_for(lambda: tap_text('Paranoid mode'), 30, 'Paranoid mode')
+        check(failures, 'the outside links opt-in on', saved(
+            lambda: 'name="tennessine.outside_links_in_incognito" value="true"'
+            in shell(f"cat '{SHARED_PREFS}'"), 'the opt-in'))
+        tag = 'incognito-off-window' if window else 'incognito-off'
+        where = link_opens(tag)
+        check(failures, f'a link from another app opens in a regular tab ({where})',
+              where == 'regular')
+        where = link_opens(f'{tag}-cold', cold=True)
+        check(failures, f'so does one that starts the browser ({where})', where == 'regular')
+        # In a window of its own, such a link still stops the browser once: the
+        # window is incognito before the tabbed activity sees the policy.
+        if not window:
+            where = link_opens(f'{tag}-uncached', cold=True, uncached=True)
+            check(failures, f'and one that starts it with no policy cached ({where})',
+                  where == 'regular')
+    finally:
+        shell(f'rm -f {COMMAND_LINE}')
 
 
 def main():
@@ -247,6 +346,8 @@ def main():
         paranoid(failures)
         defaults(failures)
         kept(failures)
+        incognito_off(failures)
+        incognito_off(failures, window=True)
     finally:
         shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete')
         shell(f'tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')

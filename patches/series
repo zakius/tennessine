@@ -30,10 +30,11 @@ helium/patches/helium/core/search/break-favicons.patch
 helium/patches/helium/core/search/add-kagi-image-search.patch
 helium/patches/helium/core/search/fix-brave-name.patch
 # Helium's services, continued: Chrome Web Store installs and updates, update checks again (which
-# block-requests and disable-webstore-urls stop), the Privacy Sandbox's ad APIs, and component
-# updates (an allowlist).
+# block-requests and disable-webstore-urls stop), Accept-Language with only the first of the
+# user's languages, the Privacy Sandbox's ad APIs, and component updates (an allowlist).
 patches/tennessine/helium-proxy-extension-downloads.patch
 helium/patches/helium/core/reenable-update-checks.patch
+helium/patches/helium/core/reduce-accept-language-headers.patch
 helium/patches/helium/core/disable-ad-topics-and-etc.patch
 patches/tennessine/helium-component-updates.patch
 # Browser traffic, from dubna: what the browser downloads by itself, and which way it goes.
@@ -88,6 +89,8 @@ dubna/patches/no-saved-history.patch
 dubna/patches/app-links.patch
 # A prerendered page's cross-origin iframes wait until it is opened, from dubna.
 dubna/patches/prerender-cross-origin-frames.patch
+# A cross-origin referrer is trimmed to its origin, whatever the page's policy, from dubna.
+dubna/patches/referrer-trim.patch
 # The Autoplay site setting, from dubna (dubna/docs/autoplay.md); its Android page is ours, below.
 dubna/patches/autoplay-setting.patch
 

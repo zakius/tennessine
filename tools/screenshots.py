@@ -113,13 +113,15 @@ def shell(command):
     return adb('shell', command).decode()
 
 
-def finish_setup():
+def finish_setup(prefs=None):
     """Marks setup finished in Local State, as its buttons do, for a test that starts the
-    browser: until then startup opens setup, and the browser downloads nothing by itself. As
-    root, with the browser stopped; a fresh profile gets a Local State of its own."""
+    browser: until then startup opens setup, and the browser downloads nothing by itself. PREFS
+    go in Local State too. As root, with the browser stopped; a fresh profile gets a Local State
+    of its own."""
     local_state = f'{DATA}/app_chrome/Local State'
     text = shell(f"cat '{local_state}' 2>/dev/null || true")
     state = json.loads(text) if text.strip() else {}
+    state.update(prefs or {})
     state.setdefault('browser_traffic', {})['setup_finished'] = True
     uid = shell(f'stat -c %u {DATA}').strip()
     shell(f'mkdir -p -m 771 {DATA}/app_chrome')

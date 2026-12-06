@@ -3,7 +3,10 @@
 # dubna's browser traffic holds every row. The tabbed activity opens it at startup until then, and
 # Settings > About runs it again. Settings > Privacy and security gets the two privacy opt-ins it
 # lacks: WebRTC's local IP address, and links from other apps in incognito, which
-# LaunchIntentDispatcher applies, to custom tabs too.
+# LaunchIntentDispatcher applies, to custom tabs too. While a policy turns incognito off, such a link
+# opens in a regular tab: LaunchIntentDispatcher reads the policy before native code runs from
+# Chromium's policy cache, which keeps IncognitoModeAvailability for it, and the tabbed activity
+# checks again for a policy set since the last start.
 --- a/chrome/android/tennessine_java.gni
 +++ b/chrome/android/tennessine_java.gni
 @@ -13,6 +13,9 @@
@@ -27,6 +30,35 @@
  
              // Observe BOTTOM_BAR_ENABLED when the Settings toggle or the education flow (where
              // tapping "Try it now" in the opt-in dialog enables the bottom bar) can change it, so
+@@ -3233,6 +3235,14 @@
+                 }
+ 
+                 if (!IncognitoUtils.isIncognitoModeEnabled(getOriginalProfile())) {
++                    // tennessine: a link from another app that the user chose to open in
++                    // incognito opens in a regular tab while a policy turns incognito off,
++                    // which LaunchIntentDispatcher read differently (set since the last start).
++                    if (org.chromium.chrome.browser.setup.PrivacyOptIns.isOutsideLink(intent)) {
++                        intent.removeExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB);
++                        resultTab = launchIntent(loadUrlParams, externalAppId, true, intent);
++                        break;
++                    }
+                     // The incognito launcher shortcut is manipulated in #onDeferredStartup(),
+                     // so it's possible for a user to invoke the shortcut before it's disabled.
+                     // Quick actions search widget is installed on the home screen and may
+--- a/components/policy/android/java/src/org/chromium/components/policy/PolicyCacheUpdater.java
++++ b/components/policy/android/java/src/org/chromium/components/policy/PolicyCacheUpdater.java
+@@ -32,7 +32,10 @@
+                     Pair.create("URLAllowlist", PolicyCache.Type.LIST),
+                     Pair.create("URLBlocklist", PolicyCache.Type.LIST),
+                     Pair.create("FirstPartySetsEnabled", PolicyCache.Type.BOOLEAN),
+-                    Pair.create("FirstPartySetsOverrides", PolicyCache.Type.DICT));
++                    Pair.create("FirstPartySetsOverrides", PolicyCache.Type.DICT),
++                    // tennessine: for the window a link from another app opens in, chosen
++                    // before native code runs (setup's PrivacyOptIns.outsideLinksGoIncognito()).
++                    Pair.create("IncognitoModeAvailability", PolicyCache.Type.INTEGER));
+ 
+     @CalledByNative
+     public static void cachePolicies(PolicyMap policyMap) {
 --- a/chrome/android/java/src/org/chromium/chrome/browser/LaunchIntentDispatcher.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/LaunchIntentDispatcher.java
 @@ -60,6 +60,7 @@
@@ -42,7 +74,7 @@
          newIntent.setClassName(
                  mActivity.getApplicationContext().getPackageName(), targetActivityClassName);
 +        // tennessine: another app's link opens in incognito when the user chose so.
-+        if (PrivacyOptIns.outsideLinksInIncognito()
++        if (PrivacyOptIns.outsideLinksGoIncognito()
 +                && !IntentHandler.wasIntentSenderChrome(mIntent)
 +                && !IntentHandler.shouldIgnoreIntent(mIntent, mActivity)) {
 +            newIntent = PrivacyOptIns.forOutsideLink(mIntent, newIntent);
@@ -57,7 +89,7 @@
 -        if (!ChromeFeatureList.sCctAlwaysOpenInBrowser.isEnabled()) {
 +        // tennessine: links from other apps that open in incognito do so in the browser, a
 +        // custom tab's too.
-+        boolean incognito = PrivacyOptIns.outsideLinksInIncognito();
++        boolean incognito = PrivacyOptIns.outsideLinksGoIncognito();
 +        if (!incognito && !ChromeFeatureList.sCctAlwaysOpenInBrowser.isEnabled()) {
              return false;
          }

@@ -45,14 +45,15 @@ are listed apart. The net logs and the connections stay in work/traffic-test/.
 
 The net log sees only Chromium's network stack. So that Java's own fetchers
 (the variations seed, Omaha, the connectivity check) are seen too, every
-connection the browser's uid opens is tagged with a connmark bit and read from
-the kernel's connection tracking table during the run: each must be a socket
-the net log shows (by its local address and port), a connect attempt it logs
-that failed (IPv6 racing IPv4, which logs no local address), or a DNS query,
-which the system sends for the browser. What the browser connects to in the
-last 15 seconds of a run, while its net log reaches the file, isn't checked.
-Each run starts the browser as its first start does, with no flags but the
-net log's; but the first, each has setup finished in Local State.
+connection the browser's uid opens is tagged with a connmark value of this
+test's own and read from the kernel's connection tracking table during the
+run: each must be a socket the net log shows (by its local address and port),
+a connect attempt it logs that failed (IPv6 racing IPv4, which logs no local
+address), or a DNS query, which the system sends for the browser. What the
+browser connects to in the last 15 seconds of a run, while its net log
+reaches the file, isn't checked. Each run starts the browser as its first
+start does, with no flags but the net log's; but the first, each has setup
+finished in Local State.
 
 The test saves the profile first and puts it back at the end, and removes
 the command line. With APK, it first installs
@@ -68,6 +69,7 @@ import hashlib
 import http.server
 import ipaddress
 import json
+import random
 import re
 import subprocess
 import sys
@@ -93,11 +95,14 @@ PAGE = 'example.com'
 # pre-provisioning (1 min after startup, if a page ever asked) and uBO's first
 # list updates.
 RUN_SECONDS = 150
-# The connmark bit of the browser's connections. Android saves its socket
-# marks in the low 20 bits only. The kernel keeps a closed TCP connection at
-# least 10 s and an unanswered UDP one 30 s, so a read every POLL_SECONDS
+# The connmark bits that tag the browser's connections, with a value of each
+# test's own: Android saves its socket marks in the low 20 bits only. A test
+# stopped by a kill leaves its rule, which tags the browser's connections of
+# whatever runs next, and the kernel keeps a closed one 2 minutes: with
+# another value, they don't count. The kernel keeps a closed TCP connection
+# at least 10 s and an unanswered UDP one 30 s, so a read every POLL_SECONDS
 # sees them all but one refused at once by a reset, which carried no data.
-CONNMARK = 0x10000000
+MARK_BITS = 0xff << 21
 POLL_SECONDS = 3
 DNS_PORTS = {53, 853}
 # The browser writes its net log to the file some seconds after the events:
@@ -266,28 +271,37 @@ def why_allowed(host, paths, defaults, drm):
     return None
 
 
-def mark_connections(uid, on):
-    """Starts or stops tagging the connections of UID with CONNMARK."""
+def unused_mark():
+    """A value in MARK_BITS that no connection in the table has, at random: a
+    read of the table can miss entries, and a killed test's value is then
+    unlikely to come again."""
+    used = {int(mark) & MARK_BITS
+            for mark in re.findall(r' mark=(\d+)', shell('cat /proc/net/nf_conntrack'))}
+    return random.choice([n << 21 for n in range(1, 256) if n << 21 not in used])
+
+
+def mark_connections(uid, mark):
+    """Tags the connections of UID with MARK in MARK_BITS, or with None stops
+    tagging them. Any earlier rule for UID goes first: a test stopped by a
+    kill leaves its rule."""
     for iptables in ('iptables', 'ip6tables'):
-        rule = (f'-t mangle {{}} OUTPUT -m owner --uid-owner {uid}'
-                f' -j CONNMARK --set-xmark {CONNMARK:#x}/{CONNMARK:#x}')
-        # A run stopped by a kill leaves its rule: one is enough, and none stays.
-        if on:
-            shell(f'{iptables} {rule.format("-C")} 2>/dev/null'
-                  f' || {iptables} {rule.format("-I")}')
-        else:
-            shell(f'while {iptables} {rule.format("-D")} 2>/dev/null; do :; done')
+        for rule in shell(f'{iptables} -t mangle -S OUTPUT').splitlines():
+            if f' --uid-owner {uid} ' in rule and ' -j CONNMARK ' in rule:
+                shell(f'{iptables} -t mangle {rule.replace("-A ", "-D ", 1)}')
+        if mark:
+            shell(f'{iptables} -t mangle -I OUTPUT -m owner --uid-owner {uid}'
+                  f' -j CONNMARK --set-xmark {mark:#x}/{MARK_BITS:#x}')
 
 
-def tagged_connections():
-    """The tagged connections in the kernel's connection tracking table, as
-    {(protocol, source, source port, destination, destination port)}, by
-    their original direction, which comes first on each line."""
+def tagged_connections(mark):
+    """The connections in the kernel's connection tracking table tagged with
+    MARK, as {(protocol, source, source port, destination, destination
+    port)}, by their original direction, which comes first on each line."""
     found = set()
     for line in shell('cat /proc/net/nf_conntrack').splitlines():
-        mark = re.search(r' mark=(\d+)', line)
+        found_mark = re.search(r' mark=(\d+)', line)
         ports = re.search(r' sport=(\d+) dport=(\d+)', line)
-        if not mark or not int(mark[1]) & CONNMARK or not ports:
+        if not found_mark or int(found_mark[1]) & MARK_BITS != mark or not ports:
             continue
         source = re.search(r' src=(\S+)', line)[1]
         destination = re.search(r' dst=(\S+)', line)[1]
@@ -491,12 +505,13 @@ def update_lists_now():
     wait_for(lambda: shows_text('Updating.'), 10, 'the update to start')
 
 
-def run(name, local_state, earlier, url, steps):
+def run(name, local_state, mark, earlier, url, steps):
     """A fresh profile, with LOCAL_STATE written before its first start, and
     the browser open for RUN_SECONDS, opening URL after 15 s and doing STEPS,
     {seconds into the run: function}; returns the net log's text and the
-    browser's connections. EARLIER has the connections already seen, which the
-    kernel still lists for a while; this run's are added to it."""
+    browser's connections, those tagged with MARK. EARLIER has the
+    connections already seen, which the kernel still lists for a while; this
+    run's are added to it."""
     wipe()
     uid = shell(f'stat -c %u {DATA}').strip()
     shell(f'mkdir -p -m 771 {DATA}/app_chrome {DATA}/cache')
@@ -513,7 +528,7 @@ def run(name, local_state, earlier, url, steps):
     print(f'{name}: {RUN_SECONDS} s', flush=True)
     # A read of the table can miss entries: the earlier runs' connections
     # count as seen as long as the test runs.
-    earlier |= tagged_connections()
+    earlier |= tagged_connections(mark)
     # Each connection, with the seconds into the run when it was first seen.
     connections = {}
     start = time.time()
@@ -522,7 +537,7 @@ def run(name, local_state, earlier, url, steps):
     steps = {15: lambda: open_url(url), **steps}
     while time.time() < start + RUN_SECONDS:
         time.sleep(POLL_SECONDS)
-        for connection in tagged_connections() - earlier:
+        for connection in tagged_connections(mark) - earlier:
             connections.setdefault(connection, round(time.time() - start))
         for seconds in sorted(steps):
             if time.time() >= start + seconds:
@@ -530,9 +545,9 @@ def run(name, local_state, earlier, url, steps):
     flushed = time.time() + FLUSH_SECONDS
     while time.time() < flushed:
         time.sleep(POLL_SECONDS)
-        earlier |= tagged_connections()
+        earlier |= tagged_connections(mark)
     shell(f'am force-stop {PACKAGE}')
-    earlier |= tagged_connections() | set(connections)
+    earlier |= tagged_connections(mark) | set(connections)
     shell(f'rm -f {COMMAND_LINE}')
     path = KEEP / f'{name.replace(" ", "-")}.json'
     adb('pull', NET_LOG, str(path))
@@ -678,12 +693,13 @@ def main():
         # The device's ports, to free ones on the host: another device's run may be on it.
         for port, server in ((DRM_PORT, pages), (SERVER_PORT, helium_services)):
             adb('reverse', f'tcp:{port}', f'tcp:{server.server_address[1]}')
-        mark_connections(uid, True)
+        mark = unused_mark()
+        mark_connections(uid, mark)
         for name, local_state, url, steps, lists in runs:
             drm = name == 'drm page'
             del pages.paths[:], helium_services.paths[:]
             set_locale(REGIONAL_LOCALE if local_state in (SHUT_IN, None) else '')
-            net_log, connections = run(name, local_state, earlier, url, steps)
+            net_log, connections = run(name, local_state, mark, earlier, url, steps)
             failures += check(name, net_log, connections, local_state is FINISHED, drm, lists)
             if local_state is SHUT_IN and lists == 'anywhere' and REGIONAL_HOST not in net_log:
                 print(f'  FAIL uBlock Origin never fetched its Polish list ({REGIONAL_HOST})')
@@ -698,7 +714,7 @@ def main():
         if 'license request' not in pages.results:
             failures.append('drm page: no license request: MediaDrm not provisioned')
     finally:
-        mark_connections(uid, False)
+        mark_connections(uid, None)
         set_locale('')
         wipe()
         # As root, tar restores the files' owners too.
