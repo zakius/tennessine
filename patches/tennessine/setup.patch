@@ -4,9 +4,10 @@
 # Settings > About runs it again. Settings > Privacy and security gets the two privacy opt-ins it
 # lacks: WebRTC's local IP address, and links from other apps in incognito, which
 # LaunchIntentDispatcher applies, to custom tabs too. While a policy turns incognito off, such a link
-# opens in a regular tab: LaunchIntentDispatcher reads the policy before native code runs from
-# Chromium's policy cache, which keeps IncognitoModeAvailability for it, and the tabbed activity
-# checks again for a policy set since the last start.
+# opens in a regular tab: LaunchIntentDispatcher reads the policy where native code will (the app
+# restrictions; a debug build's command line), and before native code runs from Chromium's policy
+# cache too, which keeps IncognitoModeAvailability for it; the tabbed activity checks again for a
+# policy it missed.
 --- a/chrome/android/tennessine_java.gni
 +++ b/chrome/android/tennessine_java.gni
 @@ -13,6 +13,9 @@

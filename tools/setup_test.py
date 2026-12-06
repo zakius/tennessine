@@ -18,9 +18,8 @@ profile, and finishes setup in one of its three ways.
   which recreates the activity; then finishes it with the preset kept.
   Paranoid mode while a policy turns incognito off: a link from another app
   opens in a regular tab, not nowhere, whether the browser runs or the link
-  starts it, also with incognito in its own window, as on a large screen. With
-  incognito in a tab, so does a link that starts the browser before it has
-  cached the policy, which only the tabbed activity then sees.
+  starts it, also with incognito in its own window, as on a large screen. So
+  does a link that starts the browser before it has cached the policy.
 
 traffic_test.py checks what the browser downloads before and after, and
 hardening_test.py what the hardening opt-ins do. The test
@@ -323,12 +322,9 @@ def incognito_off(failures, window=False):
               where == 'regular')
         where = link_opens(f'{tag}-cold', cold=True)
         check(failures, f'so does one that starts the browser ({where})', where == 'regular')
-        # In a window of its own, such a link still stops the browser once: the
-        # window is incognito before the tabbed activity sees the policy.
-        if not window:
-            where = link_opens(f'{tag}-uncached', cold=True, uncached=True)
-            check(failures, f'and one that starts it with no policy cached ({where})',
-                  where == 'regular')
+        where = link_opens(f'{tag}-uncached', cold=True, uncached=True)
+        check(failures, f'and one that starts it with no policy cached ({where})',
+              where == 'regular')
     finally:
         shell(f'rm -f {COMMAND_LINE}')
 
