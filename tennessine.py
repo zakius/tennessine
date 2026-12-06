@@ -256,7 +256,7 @@ IMAGE = 'localhost/tennessine-build'
 
 def build_image(build_dir):
     """The build container's image (tools/Containerfile), with Chromium's build dependencies as
-    the tree in `build_dir` lists them. podman's layer cache makes this nearly free when nothing
+    the tree in `build_dir` lists them. Docker's layer cache makes this nearly free when nothing
     changed."""
     context = ROOT / 'work/build-image'
     shutil.rmtree(context, ignore_errors=True)
@@ -268,7 +268,8 @@ def build_image(build_dir):
         script = build_dir / 'tennessine/chromium/src/build' / name
         if script.is_file():
             shutil.copy(script, context)
-    run('podman', 'build', '-q', '-t', IMAGE, str(context))
+    run('docker', 'build', '-q', '-t', IMAGE, '-f', str(context / 'Containerfile'),
+        '--build-arg', f'UID={os.getuid()}', '--build-arg', f'GID={os.getgid()}', str(context))
 
 
 # What preparing the tree reads besides src/ and dubna/src/: the Chromium version, Helium's
@@ -357,9 +358,9 @@ def build(mode, release):
             (tree / name).parent.mkdir(parents=True, exist_ok=True)
             copy_if_changed(ROOT / path, tree / name)
         stamp.write_text(record)
-    # --name: one build at a time in the shared tree.
-    os.execvp('podman', ['podman', 'run', '--rm', '-i', '--pids-limit=-1',
-                         '--name', 'tennessine-build',
+    # --name: one build at a time in the shared tree. -u: the tree's files stay the user's.
+    os.execvp('docker', ['docker', 'run', '--rm', '-i', '--pids-limit=-1',
+                         '--name', 'tennessine-build', '-u', f'{os.getuid()}:{os.getgid()}',
                          '-v', f'{build_dir}:/build', '-v', f'{KEYS}:/keys',
                          '-w', '/build/tennessine', '-e', f'MODE={mode}',
                          '-e', f'PREPARE={"1" if prepare else ""}',
@@ -371,8 +372,8 @@ def build(mode, release):
                          # daytime limit then still fills every CPU at night.
                          '-e', f'JOBS={os.environ.get("JOBS", os.cpu_count())}',
                          # The container's first process ignores SIGTERM unless it traps it:
-                         # this one exits on it, which ends the whole build, so stopping podman
-                         # stops the build too.
+                         # this one exits on it, which ends the whole build, so stopping the
+                         # docker CLI stops the build too.
                          IMAGE, 'sh', '-c',
                          'trap "exit 143" TERM; bash tools/container-build.sh & wait $!'])
 

@@ -9,8 +9,9 @@ icons, Android's themed icon and the 1-bit icons.
 
 Needs skia-pathops for the boolean operations. Run it in a container:
 
-    podman run --rm -v "$PWD:/w:Z" -w /w docker.io/library/python:3.12-slim \\
-        sh -c 'pip install -q skia-pathops==0.8.0.post2 && python tools/app_icon.py'
+    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/w" -w /w \\
+        docker.io/library/python:3.12-slim \\
+        sh -c 'pip install -q --user skia-pathops==0.8.0.post2 && python tools/app_icon.py'
 
 Writes:
   res/app_icon/*.svg              icon.sh renders the PNGs Chromium keeps from these

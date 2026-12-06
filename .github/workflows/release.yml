@@ -44,7 +44,7 @@ jobs:
       - name: Build and emulator tests
         env:
           ANDROID_SERIAL: emulator-5554
-        run: cd "$MAIN" && flock "$BUILDS_LOCK" sh -c 'podman rm -f --ignore tennessine-build && ./tennessine.py build --release && ./tennessine.py build x64 && ./tennessine.py test'
+        run: cd "$MAIN" && flock "$BUILDS_LOCK" sh -c 'docker rm -f tennessine-build >/dev/null 2>&1; ./tennessine.py build --release && ./tennessine.py build x64 && ./tennessine.py test'
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
