@@ -171,6 +171,8 @@ patches/tennessine/hardening.patch
 patches/tennessine/extensions-off-store-installs.patch
 # Edge's add-on store's "Get" button (src/chrome/renderer/edge_add_ons).
 patches/tennessine/extensions-edge-store-get.patch
+# Edge's add-on store's package: a warning about its plain http that the user can keep.
+patches/tennessine/extensions-edge-package-warning.patch
 # Split mode extensions' incognito background pages.
 patches/tennessine/extensions-incognito.patch
 # chrome_settings_overrides: search engine and home page (src/chrome/browser/extension_homepage).
