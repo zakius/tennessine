@@ -514,6 +514,11 @@ def test(apk):
     failed = []
     try:
         adb('install', '-r', str(apks[0]))
+        # Without it, the browser asks for it in a sheet over the page as it starts, which
+        # hides the menu and the views the tests tap (as ublock_test.py grants it). Android
+        # has it from 13 (API 33) on.
+        if int(shell('getprop ro.build.version.sdk')) >= 33:
+            shell(f'pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS')
         # The tests that keep the installed profile start with setup finished.
         adb('root')
         # adbd restarts as root; wait-for-device waits for this device, not any other.
