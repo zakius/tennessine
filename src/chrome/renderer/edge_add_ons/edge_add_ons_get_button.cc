@@ -20,9 +20,11 @@ namespace edge_add_ons {
 namespace {
 
 // Edge's store installs with webstorePrivate.beginInstallWithManifest3(), then
-// completeInstall(); it asks isInIncognitoMode() first. Their callbacks run
-// after the call returns, as the real API's do. A function of Edge's major
-// version, so that it adds no global to the page.
+// completeInstall(); it asks isInIncognitoMode() first. Callbacks run after
+// the call returns, as the real API's do. completeInstall() calls none: the
+// store's reads chrome.runtime.lastError, which a page has no chrome.runtime
+// for, and the install happens outside the page anyway. A function of Edge's
+// major version, so that it adds no global to the page.
 constexpr char kScript[] = R"((version) => {
   const brands =
       Object.getOwnPropertyDescriptor(NavigatorUAData.prototype, 'brands').get;
@@ -37,12 +39,11 @@ constexpr char kScript[] = R"((version) => {
   window.chrome = window.chrome || {};
   chrome.webstorePrivate = {
     beginInstallWithManifest3: (details, callback) => later(callback, ''),
-    completeInstall: (id, callback) => {
+    completeInstall: (id) => {
       location.href =
           'https://edge.microsoft.com/extensionwebstorebase/v1/crx' +
           '?response=redirect&x=id%3D' + encodeURIComponent(id) +
           '%26installsource%3Dondemand%26uc';
-      later(callback);
     },
     isInIncognitoMode: (callback) => later(callback, false),
   };
