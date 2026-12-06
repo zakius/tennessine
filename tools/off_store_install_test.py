@@ -343,7 +343,10 @@ def run_installer(installer_id, addon_id, crx_url=INSTALLED_CRX):
 def run_overlay(folder, installer_id, addon_id):
     """The install prompt takes a tap under another app's overlay, the test app
     that it builds in FOLDER."""
-    overlay_app.install(folder)
+    try:
+        overlay_app.install(folder)
+    except Exception as error:
+        raise AssertionError(f'the overlay app did not install: {error}') from error
     overlay_app.show()
     try:
         shell(f'am start -a android.intent.action.VIEW -d {LOCATION_PAGE} {PACKAGE}')

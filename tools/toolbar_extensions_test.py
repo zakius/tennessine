@@ -92,6 +92,8 @@ def main():
         adb('install', '-r', args.apk)
     rotation = shell('settings get system accelerometer_rotation').strip()
     user_rotation = shell('settings get system user_rotation').strip()
+    if user_rotation == 'null':
+        user_rotation = '0'
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)

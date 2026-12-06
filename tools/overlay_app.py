@@ -4,6 +4,7 @@ that another app's window covers it (MotionEvent.FLAG_WINDOW_IS_OBSCURED): a
 view that filters touches when obscured drops them. It builds with the JDK and
 the Android SDK in the Chromium tree that ./tennessine.py build syncs."""
 import os
+import re
 import subprocess
 import zipfile
 from pathlib import Path
@@ -55,11 +56,16 @@ public class Overlay extends Activity {{
 '''
 
 
+def newest(paths):
+    """The path of PATHS whose name has the highest version number."""
+    return max(paths, key=lambda path: [int(n) for n in re.findall(r'\d+', path.name)])
+
+
 def build(folder):
     """Builds the app in FOLDER; returns the APK's path."""
     env = {**os.environ, 'PATH': f'{JDK}:{os.environ["PATH"]}'}
-    build_tools = max(SDK.glob('build-tools/*'))
-    android_jar = max(SDK.glob('platforms/android-*')) / 'android.jar'
+    build_tools = newest(SDK.glob('build-tools/[0-9]*'))
+    android_jar = newest(SDK.glob('platforms/android-[0-9]*')) / 'android.jar'
 
     def run(*args):
         result = subprocess.run([str(arg) for arg in args], capture_output=True, text=True,
@@ -109,4 +115,5 @@ def hide():
 
 
 def uninstall():
-    shell(f'pm uninstall {PACKAGE}')
+    """Uninstalls the app, if it is installed."""
+    shell(f'pm uninstall {PACKAGE} || true')
