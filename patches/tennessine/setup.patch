@@ -7,7 +7,7 @@
 # opens in a regular tab: LaunchIntentDispatcher reads the policy where native code will (the app
 # restrictions; a debug build's command line), and before native code runs from Chromium's policy
 # cache too, which keeps IncognitoModeAvailability for it; the tabbed activity checks again for a
-# policy it missed.
+# policy it missed. Such a link's tab is one another app opened, so Back goes back to that app.
 --- a/chrome/android/tennessine_java.gni
 +++ b/chrome/android/tennessine_java.gni
 @@ -13,6 +13,9 @@

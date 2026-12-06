@@ -28,6 +28,7 @@ import org.chromium.chrome.browser.incognito.IncognitoUtils;
 import org.chromium.chrome.browser.preferences.Pref;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.profiles.ProfileManager;
+import org.chromium.chrome.browser.tab.TabLaunchType;
 import org.chromium.components.content_settings.CookieControlsMode;
 import org.chromium.components.embedder_support.util.UrlUtilities;
 import org.chromium.components.policy.AppRestrictionsProvider;
@@ -213,7 +214,8 @@ public final class PrivacyOptIns {
      * link}, another app's intent that the browser opens. A web link goes as a new intent of the
      * browser's own, for a new incognito tab, which the tabbed activity opens only for the
      * browser's own intents. It has the link's address and nothing else of the other app's
-     * intent, so being the browser's own lets it do nothing more. Anything else goes as {@code
+     * intent, so being the browser's own lets it do nothing more. Its tab is one another app
+     * opened, so Back closes it and goes back to that app. Anything else goes as {@code
      * forwarded}.
      */
     public static Intent forOutsideLink(Intent link, Intent forwarded) {
@@ -229,6 +231,7 @@ public final class PrivacyOptIns {
         intent.setComponent(forwarded.getComponent());
         intent.putExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB, true);
         intent.putExtra(EXTRA_OUTSIDE_LINK, true);
+        IntentHandler.setTabLaunchType(intent, TabLaunchType.FROM_EXTERNAL_APP);
         intent.putExtra(
                 Browser.EXTRA_APPLICATION_ID,
                 ContextUtils.getApplicationContext().getPackageName());
