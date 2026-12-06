@@ -1,0 +1,16 @@
+# A dialog's custom view in a scroll view shows, whatever order the binder sets the dialog's
+# properties in. The extension install prompt's list, with an unsigned .xpi's warning, was
+# missing at about one browser start in five (zakius/tennessine#71).
+# Our own code, written for tennessine.
+--- a/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogView.java
++++ b/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogView.java
+@@ -480,6 +480,9 @@
+             mCustomViewContainer.addView(view);
+         }
+         mCustomViewContainer.setVisibility(wasVisible);
++        // tennessine: updateContentVisibility() shows the scroll view around the custom view by
++        // this flag. The binder sets a dialog's properties in hash order, so this may come last.
++        updateContentVisibility();
+     }
+ 
+     /**

@@ -185,6 +185,9 @@ patches/tennessine/extensions-shared-array-buffer.patch
 patches/tennessine/extensions-install-dialog-touch.patch
 # The install prompt for a page without a window gives up instead of crashing.
 patches/tennessine/extensions-install-prompt-window.patch
+# A dialog's custom view in a scroll view shows whatever order its properties bind in: the
+# install prompt's list.
+patches/tennessine/modal-dialog-scrollable-custom-view.patch
 # Unpacked extensions from phone storage start without reading their files on the UI thread.
 patches/tennessine/extensions-unpacked-storage-startup.patch
 # The extensions' buttons leave room for the location bar on a phone's toolbar.
