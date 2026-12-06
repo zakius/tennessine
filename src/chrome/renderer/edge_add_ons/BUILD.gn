@@ -1,0 +1,20 @@
+# Copyright 2026 The tennessine Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Edge's add-on store's "Get" button.
+# patches/tennessine/extensions-edge-store-get.patch calls it from
+# ChromeContentRendererClient::RunScriptsAtDocumentStart().
+source_set("edge_add_ons") {
+  sources = [
+    "edge_add_ons_get_button.cc",
+    "edge_add_ons_get_button.h",
+  ]
+  deps = [
+    "//base",
+    "//base/version_info",
+    "//content/public/renderer",
+    "//third_party/blink/public:blink_headers",
+    "//url",
+  ]
+}
