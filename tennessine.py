@@ -512,6 +512,12 @@ def test(apk):
         sys.exit(f'tennessine: expected one APK, found {[str(a) for a in apks]}; build x64 makes it')
     emulator = device()
     failed = []
+    # The tests' temporary files (one copies the 213 MB APK) go under work/, on disk: the host's
+    # /tmp is a tmpfs with a per-user quota that other work fills. One folder per run, as
+    # sessions share work/.
+    (ROOT / 'work').mkdir(exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix='test-tmp-', dir=ROOT / 'work')
+    tests_env = {**os.environ, 'TMPDIR': tmp}
     try:
         adb('install', '-r', str(apks[0]))
         # Without it, the browser asks for it in a sheet over the page as it starts, which
@@ -527,7 +533,7 @@ def test(apk):
         finish_setup()
         for script in sorted((ROOT / 'tools').glob('*_test.py')):
             print(f'== {script.name}', flush=True)
-            code = subprocess.run([sys.executable, str(script)]).returncode
+            code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
             if code and emulator and emulator.poll() is not None:
                 # The emulator's qemu crashes now and then as Android ends an app's process, in
                 # every GPU mode (gfxstream freeing the process's GL state): start it again and
@@ -543,10 +549,11 @@ def test(apk):
                     shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete; '
                           f'tar -C {DATA} -xpf {backup}; chcon -R "$(stat -c %C {DATA})" {DATA}; '
                           f'rm {backup}')
-                code = subprocess.run([sys.executable, str(script)]).returncode
+                code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
             if code:
                 failed.append(script.name)
     finally:
+        shutil.rmtree(tmp, ignore_errors=True)
         if emulator and emulator.poll() is None:
             adb('emu', 'kill')
             emulator.wait(timeout=60)
