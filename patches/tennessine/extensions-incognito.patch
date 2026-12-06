@@ -1,0 +1,38 @@
+# Split mode extensions' incognito background pages start with the incognito profile and close
+# before it goes (src/chrome/browser/incognito_background_pages), as desktop's
+# ChromeProcessManagerDelegate does from incognito windows; Android builds no such delegate, and
+# its incognito tabs have no window of their own.
+# Our own code, written for tennessine.
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -2021,6 +2021,11 @@
+ 
+   if (is_android) {
+     sources += [ "chrome_extensions_browser_client_android.cc" ]
++    # tennessine: split mode extensions' background pages in incognito.
++    sources += [
++      "//chrome/browser/incognito_background_pages/incognito_background_pages.cc",
++      "//chrome/browser/incognito_background_pages/incognito_background_pages.h",
++    ]
+ 
+     deps += [
+       "//chrome/browser/profiles",
+--- a/chrome/browser/extensions/chrome_extensions_browser_client_android.cc
++++ b/chrome/browser/extensions/chrome_extensions_browser_client_android.cc
+@@ -9,6 +9,7 @@
+ 
+ #include "chrome/browser/extensions/error_console/error_console.h"
+ #include "chrome/browser/extensions/user_script_listener.h"
++#include "chrome/browser/incognito_background_pages/incognito_background_pages.h"
+ #include "chrome/browser/ui/webui/devtools/devtools_ui.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_task_traits.h"
+@@ -69,6 +70,8 @@
+   user_script_listener_ = std::make_unique<UserScriptListener>();
+   // Full safe browsing is not supported so use a stub delegate.
+   safe_browsing_delegate_ = std::make_unique<SafeBrowsingDelegate>();
++  // tennessine: what desktop's ChromeProcessManagerDelegate does for incognito.
++  incognito_background_pages::Start();
+ }
+ 
+ void ChromeExtensionsBrowserClient::StartTearDown() {

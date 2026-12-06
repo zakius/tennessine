@@ -13,7 +13,8 @@ code is in ours, tools/domain_substitution_android.list.
 
 Our list is every Java and Kotlin file the regexes match, except files that must keep their
 hosts: Chrome Web Store links (the extensions menu's, as Helium leaves extension_urls.cc), and
-ExternalNavigationHandler.java, which hands Play Store links to the Play Store app.
+ExternalNavigationHandler.java, which hands Play Store links to the Play Store app. apply also
+leaves out one file of Helium's list (SKIP).
 """
 import re, subprocess, sys, tempfile
 from pathlib import Path
@@ -23,13 +24,19 @@ HELIUM = ROOT / 'helium'
 OURS = ROOT / 'tools/domain_substitution_android.list'
 KEEP = ('components/external_intents/android/java/src/org/chromium/components/external_intents/'
         'ExternalNavigationHandler.java',)
+# Helium's list has the real-time URL allowlist's build check, which Android builds run and
+# desktop ones don't: it looks for the hash of a host it names in the allowlist, which keeps the
+# real hosts' hashes, so with the host substituted the build fails.
+SKIP = ('components/safe_browsing/content/resources/real_time_url_checks_allowlist/'
+        'validation_utils.py',)
 
 
 def apply(src):
     # Helium's list has desktop files and dependencies an Android checkout lacks.
     names = (HELIUM / 'domain_substitution.list').read_text().split() + OURS.read_text().split()
     with tempfile.NamedTemporaryFile('w', suffix='.list') as files:
-        files.write(''.join(f'{name}\n' for name in names if (Path(src) / name).is_file()))
+        files.write(''.join(f'{name}\n' for name in names
+                            if name not in SKIP and (Path(src) / name).is_file()))
         files.flush()
         subprocess.run([sys.executable, str(HELIUM / 'utils/domain_substitution.py'), 'apply',
                         '-r', str(HELIUM / 'domain_regex.list'), '-f', files.name, str(src)],

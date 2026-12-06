@@ -1,0 +1,25 @@
+# Copyright 2026 The tennessine Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Extensions from Opera's and Edge's add-on stores, and those that an
+# extension downloads. patches/tennessine/extensions-off-store-installs.patch
+# calls them from download_crx_util.cc and the browser's URL loader throttles.
+source_set("off_store_installs") {
+  sources = [
+    "off_store_install_sources.cc",
+    "off_store_install_sources.h",
+    "opera_add_ons_user_agent.cc",
+    "opera_add_ons_user_agent.h",
+  ]
+  deps = [
+    "//base",
+    "//base/version_info",
+    "//components/download/public/common:public",
+    "//components/embedder_support:user_agent",
+    "//net",
+    "//services/network/public/cpp",
+    "//third_party/blink/public/common",
+    "//url",
+  ]
+}
