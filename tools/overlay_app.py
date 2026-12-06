@@ -101,8 +101,11 @@ def build(folder):
 
 def install(folder):
     """Builds the app in FOLDER and installs it, allowed to draw over other
-    apps."""
-    adb('install', '-r', str(build(folder)))
+    apps. Each build signs it with a new key, so a copy already installed goes
+    first."""
+    apk = build(folder)
+    uninstall()
+    adb('install', str(apk))
     shell(f'appops set {PACKAGE} SYSTEM_ALERT_WINDOW allow')
 
 
