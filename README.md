@@ -57,7 +57,7 @@ After the store installs the app for the first time, it installs updates in the 
 
 ## Build
 
-`./tennessine.py build` builds an arm64 APK in a rootless Ubuntu container (podman, `tools/container-build.sh`). It checks out and syncs Chromium, applies the patches, compiles, and signs the APK with the key in `~/.local/share/tennessine-signing`. Every update must be signed with that key.
+`./tennessine.py build` builds an arm64 APK in an Ubuntu container (docker, `tools/container-build.sh`). It checks out and syncs Chromium, applies the patches, compiles, and signs the APK with the key in `~/.local/share/tennessine-signing`. Every update must be signed with that key.
 
 ```sh
 ./tennessine.py build             # the arm64 APK
