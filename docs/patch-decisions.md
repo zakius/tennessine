@@ -2,7 +2,7 @@
 
 tennessine is Chromium with Helium's cross-platform core and one patch series, `patches/series`. What matters most: the configurable toolbar, uBlock Origin (Helium's build, built in), other Chrome extensions, page scaling, the list-mode tab switcher, the full URL in the address bar, not saving history, and Firefox Sync, and links out of installed web apps. Other features stay only while they cost nothing on updates (narrowed with the maintainer on 2026-10-09; the wider set of 2026-10-04 was in the old tennessine repo, since deleted).
 
-Until December 2026 tennessine was built on [Vanadium](https://github.com/GrapheneOS/Vanadium) with [Titanium](https://github.com/jqssun/android-titanium-browser)'s extension support. Both are GPL-2.0-only, which kept Helium's GPL-3.0 patches out, so tennessine moved to Chromium and Helium and became GPL-3.0 (#67). No code from either is left. Lost with Vanadium: its hardening (compiler flags, memory tagging, W^X, strict site isolation), partitioning and attack-surface cuts; JIT now runs by default, as in Chromium. Strict site isolation, partitioning, the attack-surface cuts, JIT off with a seccomp rule against new executable memory, and memory tagging came back as opt-ins (Hardening, below), off by default; the compiler flags did not.
+Until December 2026 tennessine was built on [Vanadium](https://github.com/GrapheneOS/Vanadium) with [Titanium](https://github.com/jqssun/android-titanium-browser)'s extension support. Both are GPL-2.0-only, which kept Helium's GPL-3.0 patches out, so tennessine moved to Chromium and Helium and became GPL-3.0 (#67). No code from either is left. Lost with Vanadium: its hardening (compiler flags, memory tagging, W^X, strict site isolation), partitioning and attack-surface cuts; JIT now runs by default, as in Chromium. Strict site isolation, partitioning, the attack-surface cuts, JIT off with a seccomp rule against new executable memory, and memory tagging came back as opt-ins (Hardening, below), off by default. The compiler flags came back in every build, except CFI (Builds, below).
 
 ## Sources
 
@@ -101,3 +101,14 @@ Update cost for features outside the list above: the View source and Bookmark al
 ## Builds
 
 arm64 only, built locally (`tennessine.py build`), published to the F-Droid repository at https://packages.zakius.xyz/fdroid/repo (`tennessine.py publish`), and updated on the phone with F-Droid or Obtainium.
+
+Every build has the compiler hardening of #71:
+
+- Local variables that the code leaves uninitialized are zeroed (`init_stack_vars` in `args.gn`), except in V8 and libaom, which Chromium leaves out for speed. Chromium has this on desktop and leaves it off on Android for about 1 MB of APK.
+- On arm64, C and C++ functions also keep their return addresses on a shadow call stack (`enable_shadow_call_stack`), out of reach of an overflow of the stack. Android's bionic gives every thread one.
+- dubna's `compiler-hardening.patch` gives every C and C++ function with a local array, or with a local whose address is taken, the strong stack protector. Chromium protects only functions with character arrays. On arm64 the patch keeps the protector beside the shadow call stack, where Chromium drops it.
+- Clang already has stack clash protection on for Android, and Chromium's `-fno-strict-overflow` implies `-fwrapv`.
+
+On x86_64, which has no shadow call stack, they add 3.8 MB to the APK (209.1 to 212.9 MB, 1.8%) and 12.2 MB to its `libchrome.so` (238.4 to 250.6 MB, 5.1%), built from the same tree with and without them. The arm64 APK's size and the speed cost weren't measured.
+
+CFI on virtual calls and casts (`is_cfi`, `use_cfi_cast`), which Vanadium had, stays off: on the x86_64 emulator it cost 7.4% on Speedometer 3.1, over the 2% #71 allows, and 1.6% on JetStream 2.2 (medians of 5 interleaved runs each), and it added 9% to `libchrome.so`. With CFI on, one check had to be skipped, in Android's libunwind (`__unw_init_local`); after that the emulator tests found no bad cast in our patches (#71 has the numbers).

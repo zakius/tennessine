@@ -183,3 +183,6 @@ patches/tennessine/extensions-install-dialog-touch.patch
 patches/tennessine/extensions-install-prompt-window.patch
 # Unpacked extensions from phone storage start without reading their files on the UI thread.
 patches/tennessine/extensions-unpacked-storage-startup.patch
+# Build-time hardening, from dubna: the strong stack protector, also beside args.gn's shadow call
+# stack, which the patch keeps to arm64.
+dubna/patches/compiler-hardening.patch

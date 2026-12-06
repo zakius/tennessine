@@ -40,3 +40,10 @@ enable_dav1d_decoder = true
 include_both_v8_snapshots = false
 include_both_v8_snapshots_android_secondary_abi = false
 generate_linker_map = true
+
+# Build-time hardening, in every build (#71). Zeroed stack variables, which Chromium has on desktop
+# and leaves off on Android only for about 1 MB of APK. The shadow call stack, on arm64 only:
+# dubna's compiler-hardening.patch keeps it there and adds the strong stack protector beside it.
+# Clang has stack clash protection on for Android already.
+init_stack_vars = true
+enable_shadow_call_stack = true
