@@ -7,7 +7,7 @@ profile, and finishes setup in one of its three ways.
   opens setup over the first tab; the button finishes it with Shut in and every
   privacy and hardening opt-in on (memory tagging excepted: the emulator has no
   MTE), a restart doesn't open it again, and a link from another app opens in
-  incognito.
+  incognito, where Back goes back to that app.
   Use defaults, on a profile with every hardening opt-in on: finishes it with
   Direct and every hardening opt-in off, and a link from another app opens in
   a regular tab.
@@ -18,9 +18,9 @@ profile, and finishes setup in one of its three ways.
   which recreates the activity; then finishes it with the preset kept.
   Paranoid mode while a policy turns incognito off: a link from another app
   opens in a regular tab, not nowhere, whether the browser runs or the link
-  starts it, also with incognito in its own window, as on a large screen. With
-  incognito in a tab, so does a link that starts the browser before it has
-  cached the policy, which only the tabbed activity then sees.
+  starts it, also with incognito in its own window, as on a large screen; Back
+  goes back to that app. So does a link that starts the browser before it has
+  cached the policy.
 
 traffic_test.py checks what the browser downloads before and after, and
 hardening_test.py what the hardening opt-ins do. The test
@@ -49,7 +49,7 @@ COMMAND_LINE = '/data/local/tmp/chrome-command-line'
 LOCAL_STATE = f'{DATA}/app_chrome/Local State'
 PREFERENCES = f'{DATA}/app_chrome/Default/Preferences'
 SHARED_PREFS = f'{DATA}/shared_prefs/{PACKAGE}_preferences.xml'
-WELCOME = 'Choose what the browser does by itself'
+WELCOME = 'Welcome to tennessine'
 ROWS = ('certificates', 'drm', 'extensions', 'content_blocker')
 HARDENING_PREFS = ('site_isolation', 'partitioning', 'attack_surface', 'https')
 # The server's port on the device, which adb reverse takes to the host.
@@ -172,6 +172,20 @@ def memory_tagging():
     return read_json(LOCAL_STATE).get('hardening', {}).get('memory_tagging', False)
 
 
+def back_goes_to_the_other_app():
+    """Back on a link's page, the first of its tab: whether the browser leaves
+    the screen, as from a tab another app opened (adb's shell: the home screen
+    comes back)."""
+    def browser_shown():
+        return any(PACKAGE in line for line in shell('dumpsys activity activities').splitlines()
+                   if 'ResumedActivity' in line)
+    shell('input keyevent KEYCODE_BACK')
+    try:
+        return bool(wait_for(lambda: not browser_shown(), 15, 'the browser to leave'))
+    except AssertionError:
+        return False
+
+
 def link_opens(tag, cold=False, uncached=False):
     """'incognito' or 'regular', where a link from another app opens, or
     'nowhere'."""
@@ -224,6 +238,7 @@ def paranoid(failures):
     time.sleep(15)
     check(failures, 'a restart does not open setup again', not shows_text(WELCOME))
     check(failures, 'a link from another app opens in incognito', link_in_incognito('paranoid'))
+    check(failures, 'Back goes back to that app', back_goes_to_the_other_app())
 
 
 def defaults(failures):
@@ -269,10 +284,10 @@ def kept(failures):
     tap_text('Keep these choices and finish')
     time.sleep(5)
     check(failures, 'it waits for the server to answer Test',
-          shows_text('Test the server to continue.') and not traffic().get('setup_finished'))
+          shows_text('Test the server to continue') and not traffic().get('setup_finished'))
     server = serve_connectivity_check()
     try:
-        wait_for(lambda: tap_text('Test the server'), 30, 'Test the server')
+        wait_for(lambda: tap_text('Test'), 30, 'Test')
         check(failures, 'the server answers',
               saved(lambda: shows_text('Server answered.'), 'the answer'))
         # Settings handles a rotation itself; a font size change recreates it.
@@ -303,7 +318,10 @@ def incognito_off(failures, window=False):
     print('paranoid mode while a policy turns incognito off'
           + (', incognito in its own window' if window else ''), flush=True)
     # IncognitoModeAvailability 1: incognito is unavailable.
-    flags = ' --open-incognito-as-window' if window else ''
+    # No in-product help: a fresh profile's bubble, such as page info's on the
+    # link's page, takes the first Back.
+    flags = ' --propagate-iph-for-testing'
+    flags += ' --open-incognito-as-window' if window else ''
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp, 'command-line')
         # In single quotes, the browser's reading of the file keeps the JSON's double ones.
@@ -321,14 +339,13 @@ def incognito_off(failures, window=False):
         where = link_opens(tag)
         check(failures, f'a link from another app opens in a regular tab ({where})',
               where == 'regular')
+        check(failures, 'Back goes back to that app', back_goes_to_the_other_app())
         where = link_opens(f'{tag}-cold', cold=True)
         check(failures, f'so does one that starts the browser ({where})', where == 'regular')
-        # In a window of its own, such a link still stops the browser once: the
-        # window is incognito before the tabbed activity sees the policy.
-        if not window:
-            where = link_opens(f'{tag}-uncached', cold=True, uncached=True)
-            check(failures, f'and one that starts it with no policy cached ({where})',
-                  where == 'regular')
+        check(failures, 'Back goes back to that app', back_goes_to_the_other_app())
+        where = link_opens(f'{tag}-uncached', cold=True, uncached=True)
+        check(failures, f'and one that starts it with no policy cached ({where})',
+              where == 'regular')
     finally:
         shell(f'rm -f {COMMAND_LINE}')
 

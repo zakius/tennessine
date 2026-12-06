@@ -3,18 +3,20 @@
 # found in the LICENSE file.
 
 # The JNI of BrowserTrafficBridge.java, for Settings > Privacy and security >
-# Browser traffic. patches/tennessine/browser-traffic.patch makes the browser
+# Browser traffic and setup. patches/tennessine/browser-traffic.patch makes the browser
 # depend on it, and its Java joins chrome_java through tennessine_java.gni.
 source_set("android") {
   sources = [ "browser_traffic_bridge.cc" ]
   deps = [
     "//base",
     "//chrome/android:chrome_jni_headers",
+    "//chrome/app:oganesson_strings",
     "//chrome/browser:browser_process",
     "//chrome/browser/browser_traffic",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/ublock",
     "//components/prefs",
+    "//ui/base",
     "//url",
   ]
 }

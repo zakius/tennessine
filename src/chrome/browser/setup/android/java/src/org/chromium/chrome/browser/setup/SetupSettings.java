@@ -83,7 +83,7 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
 
     @Override
     public void onCreatePreferences(@Nullable Bundle savedInstanceState, @Nullable String rootKey) {
-        mPageTitle.set("Setup");
+        mPageTitle.set(BrowserTrafficBridge.string("IDS_SETUP_TITLE"));
         // A recreated activity (font size, display size, language, or the process ended in the
         // background) recreates the fragment: the page, and the server that answered Test, stay.
         if (savedInstanceState != null) {
@@ -139,49 +139,37 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
     }
 
     private void addWelcome(PreferenceScreen screen) {
-        addText(
-                screen,
-                "Choose what the browser does by itself",
-                "Until you finish, it contacts only the sites you open: no updates, no filter"
-                        + " lists, no certificate data. Settings keeps each choice, to change"
-                        + " later.");
+        addText(screen, string("IDS_SETUP_WELCOME_TITLE"), string("IDS_SETUP_WELCOME_LEAD"));
         addButton(
                 screen,
-                "Use defaults",
-                "Browser traffic Direct: everything stays current, straight from each source."
-                        + " Privacy and hardening options as they come.",
+                string("IDS_SETUP_USE_DEFAULTS"),
+                string("IDS_SETUP_USE_DEFAULTS_DESCRIPTION"),
                 () -> {
                     useDefaults();
                     finish();
                 });
         addButton(
                 screen,
-                "Paranoid mode",
-                "Browser traffic Shut in: nothing downloads unless you ask. Every privacy and"
-                        + " hardening option on.",
+                string("IDS_SETUP_PARANOID"),
+                string("IDS_SETUP_PARANOID_DESCRIPTION"),
                 () -> {
                     paranoid();
                     finish();
                 });
-        addButton(screen, "Next", "Choose each one.", () -> go(TRAFFIC));
+        addButton(screen, string("IDS_SETUP_NEXT"), null, () -> go(TRAFFIC));
     }
 
     private void addTraffic(PreferenceScreen screen) {
         Context context = screen.getContext();
-        addText(
-                screen,
-                "Browser traffic",
-                "What the browser downloads by itself (certificate data, DRM, extensions, filter"
-                        + " lists), and which way it goes. Websites and your downloads are not"
-                        + " affected.");
+        addText(screen, string("IDS_SETUP_TRAFFIC_TITLE"), string("IDS_SETUP_TRAFFIC_LEAD"));
         ChromeBaseListPreference preset =
                 BrowserTrafficSettings.createPresetPreference(context, this::showPage);
         BrowserTrafficSettings.refreshPreset(preset);
         screen.addPreference(preset);
 
         ChromeBasePreference rows = new ChromeBasePreference(context);
-        rows.setTitle("Choose each row");
-        rows.setSummary("Custom: what each kind of download does, and which way it goes.");
+        rows.setTitle(string("IDS_SETUP_CHOOSE_EACH_ROW"));
+        rows.setSummary(string("IDS_SETUP_CHOOSE_EACH_ROW_DESCRIPTION"));
         rows.setFragment(BrowserTrafficSettings.class.getName());
         rows.getExtras().putBoolean(BrowserTrafficSettings.FROM_SETUP, true);
         screen.addPreference(rows);
@@ -198,19 +186,17 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
                                 if (serverAnswered() && isAdded()) showPage();
                             });
             BrowserTrafficSettings.refreshServer(server, test);
-            if (serverAnswered()) test.setSummary("Server answered.");
+            if (serverAnswered()) test.setSummary(string("IDS_BROWSER_TRAFFIC_SERVER_ANSWERED"));
             screen.addPreference(server);
             screen.addPreference(test);
         }
         if (BrowserTrafficBridgeJni.get().getPreset() == BrowserTrafficBridge.PRESET_SHUT_IN) {
-            screen.addPreference(
-                    new UpdateListsPreference(
-                            context, getProfile(), "Update uBlock Origin's filter lists"));
+            screen.addPreference(new UpdateListsPreference(context, getProfile()));
         }
     }
 
     private void addPrivacy(PreferenceScreen screen) {
-        addText(screen, "Privacy", "Settings > Privacy and security has each of these too.");
+        addText(screen, string("IDS_SETUP_STEP_PRIVACY"), string("IDS_SETUP_PRIVACY_NOTE"));
         for (int optIn = 0; optIn < PrivacyOptIns.COUNT; optIn++) {
             screen.addPreference(new PrivacyOptInSwitch(screen.getContext(), optIn));
         }
@@ -230,12 +216,13 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
         screen.addPreference(footer);
         boolean blocked = mPage == TRAFFIC && needsServer() && !serverAnswered();
         if (mPage < LAST) {
-            String note = blocked ? "Test the server to continue." : null;
-            addButton(footer, "Next", note, () -> go(mPage + 1)).setEnabled(!blocked);
+            String note = blocked ? string("IDS_BROWSER_TRAFFIC_TEST_TO_CONTINUE") : null;
+            addButton(footer, string("IDS_SETUP_NEXT"), note, () -> go(mPage + 1))
+                    .setEnabled(!blocked);
         }
-        addButton(footer, "Keep these choices and finish", null, this::finish)
+        addButton(footer, string("IDS_SETUP_KEEP_AND_FINISH"), null, this::finish)
                 .setEnabled(!blocked);
-        addButton(footer, "Back", null, () -> go(mPage - 1));
+        addButton(footer, string("IDS_SETUP_BACK"), null, () -> go(mPage - 1));
     }
 
     private static boolean needsServer() {
@@ -275,10 +262,14 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
                         : "";
         Toast.makeText(
                         requireContext(),
-                        "Setup finished. Settings keeps each choice." + restart,
+                        string("IDS_SETUP_FINISHED") + restart,
                         Toast.LENGTH_LONG)
                 .show();
         requireActivity().finish();
+    }
+
+    private static String string(String name) {
+        return BrowserTrafficBridge.string(name);
     }
 
     private static void addText(PreferenceScreen screen, String title, String text) {

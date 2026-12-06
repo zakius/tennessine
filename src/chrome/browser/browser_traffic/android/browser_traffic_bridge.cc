@@ -3,7 +3,8 @@
 // found in the LICENSE file.
 
 // BrowserTrafficBridge.java: browser traffic's settings in Local State
-// (components/browser_traffic) for Settings > Browser traffic and setup.
+// (components/browser_traffic) for Settings > Browser traffic and setup, and
+// the strings of both pages, which are dubna's.
 
 #include <cstdint>
 #include <optional>
@@ -15,13 +16,16 @@
 #include "base/android/jni_string.h"
 #include "base/check_op.h"
 #include "base/functional/callback.h"
+#include "base/notreached.h"
 #include "base/time/time.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/browser_traffic/browser_traffic_monitor.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ublock/ublock_service.h"
+#include "chrome/grit/oganesson_strings_map.h"
 #include "components/browser_traffic/browser_traffic.h"
 #include "components/prefs/pref_service.h"
+#include "ui/base/l10n/l10n_util.h"
 #include "url/gurl.h"
 
 // Must come after all headers that specialize FromJniType() / ToJniType().
@@ -161,6 +165,20 @@ static int64_t JNI_BrowserTrafficBridge_GetCertificatesUpdated(JNIEnv* env) {
 
 static bool JNI_BrowserTrafficBridge_CertificatesStale(JNIEnv* env) {
   return CertificatesStale(LocalState(), base::Time::Now());
+}
+
+// Java can't include grit's header: it names a string, and the map from
+// oganesson_strings.grd has its ID.
+static std::u16string JNI_BrowserTrafficBridge_GetString(
+    JNIEnv* env,
+    const std::string& name,
+    const std::vector<std::u16string>& args) {
+  for (const webui::ResourcePath& string : kOganessonStrings) {
+    if (name == string.path) {
+      return l10n_util::GetStringFUTF16(string.id, args, nullptr);
+    }
+  }
+  NOTREACHED() << name;
 }
 
 }  // namespace browser_traffic

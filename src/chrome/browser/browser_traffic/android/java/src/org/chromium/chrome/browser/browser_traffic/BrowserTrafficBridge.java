@@ -34,6 +34,15 @@ public final class BrowserTrafficBridge {
 
     private BrowserTrafficBridge() {}
 
+    /**
+     * The string of dubna's oganesson_strings.grd named {@code name}, as
+     * "IDS_BROWSER_TRAFFIC_TITLE", with {@code args} for its $1, $2 and so on: the pages' strings
+     * are dubna's, translated with desktop oganesson's.
+     */
+    public static String string(String name, String... args) {
+        return BrowserTrafficBridgeJni.get().getString(name, args);
+    }
+
     @NativeMethods
     public interface Natives {
         int getPreset();
@@ -96,5 +105,10 @@ public final class BrowserTrafficBridge {
         long getCertificatesUpdated();
 
         boolean certificatesStale();
+
+        @JniType("std::u16string")
+        String getString(
+                @JniType("std::string") String name,
+                @JniType("std::vector<std::u16string>") String[] args);
     }
 }

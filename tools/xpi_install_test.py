@@ -310,9 +310,14 @@ def main():
         shell(f'am force-stop {PACKAGE}')
         addon_id = extension_id(GECKO_ID)
         # Once: each later run downloads the .xpi again, over a file of its
-        # name, which takes a new one.
-        shell(f'rm -f {DOWNLOADS}/test*.xpi {DOWNLOADS}/broken*.xpi {DOWNLOADS}/no-id*.xpi '
-              f'{DOWNLOADS}/unsigned*.xpi')
+        # name, which takes a new one. Through MediaStore, which keeps its row
+        # of a file removed beside it: a later download given that name then
+        # can't be published there, so the browser can't open it, and no
+        # prompt comes.
+        names = ('test', 'broken', 'no-id', 'unsigned')
+        where = ' OR '.join(f"_display_name LIKE '{name}%.xpi'" for name in names)
+        shell(f'content delete --uri content://media/external/downloads --where "{where}"')
+        shell('rm -f ' + ' '.join(f'{DOWNLOADS}/{name}*.xpi' for name in names))
         failures = 0
         try:
             for run in range(1, args.repeat + 1):

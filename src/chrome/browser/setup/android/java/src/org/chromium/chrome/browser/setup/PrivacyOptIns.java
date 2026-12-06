@@ -6,20 +6,32 @@ package org.chromium.chrome.browser.setup;
 
 import static org.chromium.components.content_settings.PrefNames.COOKIE_CONTROLS_MODE;
 
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Bundle;
+import android.os.UserManager;
 import android.provider.Browser;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import org.chromium.base.AndroidInfo;
+import org.chromium.base.CommandLine;
 import org.chromium.base.ContextUtils;
 import org.chromium.base.IntentUtils;
+import org.chromium.base.version_info.VersionInfo;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.chrome.browser.IntentHandler;
+import org.chromium.chrome.browser.browser_traffic.BrowserTrafficBridge;
 import org.chromium.chrome.browser.incognito.IncognitoUtils;
 import org.chromium.chrome.browser.preferences.Pref;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.profiles.ProfileManager;
+import org.chromium.chrome.browser.tab.TabLaunchType;
 import org.chromium.components.content_settings.CookieControlsMode;
 import org.chromium.components.embedder_support.util.UrlUtilities;
+import org.chromium.components.policy.AppRestrictionsProvider;
 import org.chromium.components.policy.PolicyCache;
 import org.chromium.components.prefs.PrefService;
 import org.chromium.components.user_prefs.UserPrefs;
@@ -57,33 +69,35 @@ public final class PrivacyOptIns {
     // The policy, and its value that turns incognito off (policy::IncognitoModeAvailability).
     private static final String INCOGNITO_POLICY = "IncognitoModeAvailability";
     private static final int INCOGNITO_DISABLED = 1;
+    // policy::switches::kChromePolicy: policies as JSON, which a debug build of Android reads.
+    private static final String POLICY_SWITCH = "policy";
 
     private PrivacyOptIns() {}
 
     static String title(int optIn) {
         switch (optIn) {
             case BLOCK_THIRD_PARTY_COOKIES:
-                return "Block third-party cookies";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_COOKIES");
             case HIDE_IP_FROM_WEBRTC:
-                return "Hide your local IP address from WebRTC";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_WEBRTC");
             case DO_NOT_TRACK:
-                return "Send a \"Do Not Track\" request";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_DO_NOT_TRACK");
             default:
-                return "Open links from other apps in incognito";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_OUTSIDE_LINKS");
         }
     }
 
     static String summary(int optIn) {
         switch (optIn) {
             case BLOCK_THIRD_PARTY_COOKIES:
-                return "Sites can't use cookies to follow you across other sites.";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_COOKIES_DESCRIPTION");
             case HIDE_IP_FROM_WEBRTC:
-                return "Video calls and other WebRTC pages see only your public address. A"
-                        + " call within your local network may then fail to connect.";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_WEBRTC_DESCRIPTION");
             case DO_NOT_TRACK:
-                return "Sites decide what to do with it, and most ignore it.";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_DO_NOT_TRACK_DESCRIPTION");
             default:
-                return "A link that another app opens here gets a new incognito tab.";
+                return BrowserTrafficBridge.string(
+                        "IDS_PRIVACY_OPT_IN_OUTSIDE_LINKS_TAB_DESCRIPTION");
         }
     }
 
@@ -150,13 +164,14 @@ public final class PrivacyOptIns {
 
     /**
      * For LaunchIntentDispatcher: whether another app's links go to incognito, with the opt-in on
-     * and no IncognitoModeAvailability policy that turns incognito off. Before native code runs,
-     * the policy comes from Chromium's policy cache, as the last start left it: the window the
-     * link opens in is chosen then, and on a large screen an incognito window would need the
-     * incognito profile, which the policy forbids.
+     * and no IncognitoModeAvailability policy that turns incognito off. The window the link opens
+     * in is chosen before native code may run, and on a large screen an incognito window would
+     * need the incognito profile, which the policy forbids. So the policy comes from where native
+     * code will read it (incognitoOffNow()), else, before native code runs, from Chromium's policy
+     * cache, as the last start left it.
      */
     public static boolean outsideLinksGoIncognito() {
-        if (!outsideLinksInIncognito()) return false;
+        if (!outsideLinksInIncognito() || incognitoOffNow()) return false;
         PolicyCache cache = PolicyCache.get();
         if (cache.isReadable()) {
             Integer availability = cache.getIntValue(INCOGNITO_POLICY);
@@ -167,11 +182,40 @@ public final class PrivacyOptIns {
     }
 
     /**
+     * Whether a policy turns incognito off now, in the sources native code reads it from at its
+     * start: the app restrictions an administrator sets and, as Chromium's
+     * CommandLinePolicyProvider reads it, the command line of a debug build of Android.
+     */
+    private static boolean incognitoOffNow() {
+        Context context = ContextUtils.getApplicationContext();
+        Bundle restrictions =
+                AppRestrictionsProvider.getApplicationRestrictionsFromUserManager(
+                        (UserManager) context.getSystemService(Context.USER_SERVICE),
+                        context.getPackageName());
+        Object value = restrictions == null ? null : restrictions.get(INCOGNITO_POLICY);
+        // An administrator may set the number as an integer or as text.
+        if (String.valueOf(value).equals(String.valueOf(INCOGNITO_DISABLED))) return true;
+        String policies = CommandLine.getInstance().getSwitchValue(POLICY_SWITCH);
+        if (policies == null
+                || !AndroidInfo.isDebugAndroid()
+                || VersionInfo.isStableBuild()
+                || VersionInfo.isBetaBuild()) {
+            return false;
+        }
+        try {
+            return new JSONObject(policies).optInt(INCOGNITO_POLICY) == INCOGNITO_DISABLED;
+        } catch (JSONException e) {
+            return false;
+        }
+    }
+
+    /**
      * For LaunchIntentDispatcher, with the opt-in on: what goes to the tabbed activity for {@code
      * link}, another app's intent that the browser opens. A web link goes as a new intent of the
      * browser's own, for a new incognito tab, which the tabbed activity opens only for the
      * browser's own intents. It has the link's address and nothing else of the other app's
-     * intent, so being the browser's own lets it do nothing more. Anything else goes as {@code
+     * intent, so being the browser's own lets it do nothing more. Its tab is one another app
+     * opened, so Back closes it and goes back to that app. Anything else goes as {@code
      * forwarded}.
      */
     public static Intent forOutsideLink(Intent link, Intent forwarded) {
@@ -187,6 +231,7 @@ public final class PrivacyOptIns {
         intent.setComponent(forwarded.getComponent());
         intent.putExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB, true);
         intent.putExtra(EXTRA_OUTSIDE_LINK, true);
+        IntentHandler.setTabLaunchType(intent, TabLaunchType.FROM_EXTERNAL_APP);
         intent.putExtra(
                 Browser.EXTRA_APPLICATION_ID,
                 ContextUtils.getApplicationContext().getPackageName());
@@ -196,9 +241,8 @@ public final class PrivacyOptIns {
 
     /**
      * For the tabbed activity (setup.patch): whether {@code intent} is a link from another app
-     * that forOutsideLink() sent to incognito. While a policy set since the last start turns
-     * incognito off, it opens in a regular tab instead, as a link from the browser itself does:
-     * a child of the current tab, so Back goes there rather than to the other app.
+     * that forOutsideLink() sent to incognito. While a policy that LaunchIntentDispatcher didn't
+     * see turns incognito off, it opens in a regular tab instead.
      */
     public static boolean isOutsideLink(Intent intent) {
         return IntentUtils.safeGetBooleanExtra(intent, EXTRA_OUTSIDE_LINK, false);

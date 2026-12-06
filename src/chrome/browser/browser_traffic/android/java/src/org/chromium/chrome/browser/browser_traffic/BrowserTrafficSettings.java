@@ -43,13 +43,19 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
     /** An argument: opened from setup, which this page doesn't link back to. */
     public static final String FROM_SETUP = "from_setup";
 
-    private static final String[] PRESETS = {"Direct", "Through my server", "Shut in"};
+    // The presets' strings, by BrowserTrafficBridge's preset numbers. Android's DRM goes only
+    // direct, which Through my server's says.
+    private static final String[] PRESETS = {
+        "IDS_BROWSER_TRAFFIC_PRESET_DIRECT",
+        "IDS_BROWSER_TRAFFIC_PRESET_SERVER",
+        "IDS_BROWSER_TRAFFIC_PRESET_SHUT_IN",
+        "IDS_BROWSER_TRAFFIC_PRESET_CUSTOM"
+    };
     private static final String[] PRESET_DESCRIPTIONS = {
-        "Everything stays current, straight from each source.",
-        "Everything stays current, all through your Helium services server but DRM, which"
-                + " only Google provides.",
-        "Nothing is downloaded unless you ask. Routes stay as you set them below.",
-        "Your own mix. Change any row below."
+        "IDS_BROWSER_TRAFFIC_PRESET_DIRECT_DESCRIPTION",
+        "IDS_BROWSER_TRAFFIC_PRESET_SERVER_DESCRIPTION_DRM_DIRECT",
+        "IDS_BROWSER_TRAFFIC_PRESET_SHUT_IN_DESCRIPTION",
+        "IDS_BROWSER_TRAFFIC_PRESET_CUSTOM_DESCRIPTION"
     };
 
     /** A shown row's switches. */
@@ -89,35 +95,32 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
         setPreferenceScreen(screen);
 
         TextMessagePreference intro = new TextMessagePreference(context, null);
-        intro.setSummary(
-                "What the browser downloads by itself, and which way it goes. Websites and your"
-                        + " downloads are not affected.");
+        intro.setSummary(BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_DESCRIPTION"));
         screen.addPreference(intro);
 
         mHeld = new ChromeBasePreference(context);
-        mHeld.setTitle("Setup isn't finished");
-        mHeld.setSummary("Until it is, nothing here downloads by itself. Tap to finish it.");
+        mHeld.setTitle(BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_HELD_TITLE"));
+        mHeld.setSummary(BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_HELD"));
         mHeld.setFragment(SetupSettings.class.getName());
         screen.addPreference(mHeld);
 
         mStale = new TextMessagePreference(context, null);
-        mStale.setTitle("Certificate data is out of date");
-        mStale.setSummary(
-                "It hasn't updated for more than a day, so a revoked certificate may still be"
-                        + " trusted. Update it below, or check your server.");
+        mStale.setTitle(BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_STALE_MENU_ITEM"));
+        mStale.setSummary(BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_STALE_TOOLTIP"));
         screen.addPreference(mStale);
 
         mPreset = createPresetPreference(context, this::refresh);
         screen.addPreference(mPreset);
 
-        ChromeBasePreferenceCategory server = addCategory(screen, "Helium services server");
+        ChromeBasePreferenceCategory server = addCategory(screen, null);
         mServer = createServerPreference(context, this::refresh);
         server.addPreference(mServer);
 
         mHealthCheck = new ChromeSwitchPreference(context);
-        mHealthCheck.setTitle("Check the server every hour");
+        mHealthCheck.setTitle(
+                BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_HEALTH_CHECK_HOURLY"));
         mHealthCheck.setSummary(
-                "While a row goes through it. Off: only when something needs it, or you test it.");
+                BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_HEALTH_CHECK_HOURLY_DESCRIPTION"));
         mHealthCheck.setOnPreferenceChangeListener(
                 (pref, value) -> {
                     BrowserTrafficBridgeJni.get().setHealthCheckPeriodic((Boolean) value);
@@ -140,12 +143,13 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
         category.addPreference(description);
 
         ChromeSwitchPreference automatic = new ChromeSwitchPreference(context);
-        automatic.setTitle("Download automatically");
+        automatic.setTitle(
+                BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_DOWNLOAD_AUTOMATICALLY"));
         automatic.setSummary(
-                row == BrowserTrafficBridge.DRM
-                        ? "On: once a page has asked for protected media, kept ready for the"
-                                + " next. Off: only when a page plays it."
-                        : "Off: only when you ask.");
+                BrowserTrafficBridge.string(
+                        row == BrowserTrafficBridge.DRM
+                                ? "IDS_BROWSER_TRAFFIC_DRM_AUTOMATICALLY_DESCRIPTION"
+                                : "IDS_BROWSER_TRAFFIC_DOWNLOAD_AUTOMATICALLY_DESCRIPTION"));
         automatic.setOnPreferenceChangeListener(
                 (pref, value) -> {
                     BrowserTrafficBridgeJni.get().setAutomatic(row, (Boolean) value);
@@ -157,7 +161,7 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
         ChromeSwitchPreference proxied = null;
         if (BrowserTrafficBridgeJni.get().canProxy(row)) {
             proxied = new ChromeSwitchPreference(context);
-            proxied.setTitle("Through my server");
+            proxied.setTitle(BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_PRESET_SERVER"));
             proxied.setOnPreferenceChangeListener(
                     (pref, value) -> {
                         BrowserTrafficBridgeJni.get().setProxied(row, (Boolean) value);
@@ -169,14 +173,19 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
 
         if (row == BrowserTrafficBridge.CERTIFICATES) {
             ChromeBasePreference update = new ChromeBasePreference(context);
-            update.setTitle("Update now");
+            update.setTitle(BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_UPDATE_NOW"));
             update.setOnPreferenceClickListener(
                     pref -> {
-                        mUpdateStatus = "Checking…";
+                        mUpdateStatus =
+                                BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_UPDATE_CHECKING");
                         refresh();
                         BrowserTrafficBridgeJni.get().updateCertificatesNow(
                                 done -> {
-                                    mUpdateStatus = done ? "Up to date." : "Couldn't update.";
+                                    mUpdateStatus =
+                                            BrowserTrafficBridge.string(
+                                                    done
+                                                            ? "IDS_BROWSER_TRAFFIC_UPDATE_DONE"
+                                                            : "IDS_BROWSER_TRAFFIC_UPDATE_FAILED");
                                     if (isAdded()) refresh();
                                 });
                         return true;
@@ -185,8 +194,7 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
             mUpdateCertificates = update;
         }
         if (row == BrowserTrafficBridge.CONTENT_BLOCKER) {
-            mUpdateLists =
-                    new UpdateListsPreference(context, getProfile(), "Update filter lists now");
+            mUpdateLists = new UpdateListsPreference(context, getProfile());
             category.addPreference(mUpdateLists);
         }
         mRows.add(new RowPreferences(row, automatic, proxied));
@@ -209,8 +217,9 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
                 row.mProxied.setChecked(BrowserTrafficBridgeJni.get().isProxied(row.mRow));
                 row.mProxied.setSummary(
                         BrowserTrafficBridgeJni.get().isIdle(row.mRow)
-                                ? "Idle until a server is set."
-                                : "Off: direct " + rowSource(row.mRow) + ".");
+                                ? BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_IDLE")
+                                : BrowserTrafficBridge.string(
+                                        "IDS_BROWSER_TRAFFIC_OFF_DIRECT", rowSource(row.mRow)));
             }
         }
         if (mUpdateLists != null) mUpdateLists.refresh();
@@ -218,10 +227,12 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
             long updated = BrowserTrafficBridgeJni.get().getCertificatesUpdated();
             String when =
                     updated == 0
-                            ? "Not updated yet"
-                            : "Updated " + DateUtils.getRelativeTimeSpanString(updated);
+                            ? BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_NOT_UPDATED")
+                            : BrowserTrafficBridge.string(
+                                    "IDS_BROWSER_TRAFFIC_UPDATED",
+                                    DateUtils.getRelativeTimeSpanString(updated).toString());
             mUpdateCertificates.setSummary(
-                    mUpdateStatus.isEmpty() ? when : mUpdateStatus + " " + when);
+                    mUpdateStatus.isEmpty() ? when : mUpdateStatus + " · " + when);
         }
     }
 
@@ -238,9 +249,15 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
         // A dialog's fragment finds its preference by key.
         ChromeBaseListPreference preset = new ChromeBaseListPreference(context, null);
         preset.setKey("preset");
-        preset.setTitle("Preset");
-        preset.setDialogTitle("Preset");
-        preset.setEntries(PRESETS);
+        String title = BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_PRESET");
+        preset.setTitle(title);
+        preset.setDialogTitle(title);
+        preset.setEntries(
+                new String[] {
+                    BrowserTrafficBridge.string(PRESETS[0]),
+                    BrowserTrafficBridge.string(PRESETS[1]),
+                    BrowserTrafficBridge.string(PRESETS[2])
+                });
         preset.setEntryValues(new String[] {"0", "1", "2"});
         preset.setPersistent(false);
         preset.setOnPreferenceChangeListener(
@@ -257,9 +274,9 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
         int value = BrowserTrafficBridgeJni.get().getPreset();
         preset.setValue(value == BrowserTrafficBridge.PRESET_CUSTOM ? null : "" + value);
         preset.setSummary(
-                (value == BrowserTrafficBridge.PRESET_CUSTOM ? "Custom" : PRESETS[value])
+                BrowserTrafficBridge.string(PRESETS[value])
                         + ": "
-                        + PRESET_DESCRIPTIONS[value]);
+                        + BrowserTrafficBridge.string(PRESET_DESCRIPTIONS[value]));
     }
 
     /**
@@ -270,20 +287,20 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
         // A dialog's fragment finds its preference by key.
         EditTextPreference server = new EditTextPreference(context);
         server.setKey("server");
-        server.setTitle("Server");
-        server.setDialogTitle("Server");
+        String title = BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_SERVER");
+        server.setTitle(title);
+        server.setDialogTitle(title);
         server.setDialogMessage(
-                "For the rows that go through your server: any server running helium-services."
-                        + " https, or http on localhost. Nothing falls back to direct: if it's"
-                        + " unreachable, those downloads wait. Empty for none.");
+                BrowserTrafficBridge.string(
+                        "IDS_BROWSER_TRAFFIC_SERVER_DESCRIPTION", "helium-services"));
         server.setPersistent(false);
         server.setOnPreferenceChangeListener(
                 (pref, value) -> {
                     if (!BrowserTrafficBridgeJni.get().setServer(((String) value).trim())) {
                         Toast.makeText(
                                         context,
-                                        "Not a server address. Use https://host, or"
-                                                + " http://localhost, with no path.",
+                                        BrowserTrafficBridge.string(
+                                                "IDS_BROWSER_TRAFFIC_SERVER_INVALID"),
                                         Toast.LENGTH_LONG)
                                 .show();
                     }
@@ -294,24 +311,25 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
     }
 
     /**
-     * "Test the server", for this page and setup. {@code onAnswer} gets the server as it was when
-     * tapped if it answered, and an empty string if it didn't.
+     * Test, which tests the server, for this page and setup. {@code onAnswer} gets the server as it
+     * was when tapped if it answered, and an empty string if it didn't.
      */
     public static ChromeBasePreference createTestPreference(
             Context context, Callback<String> onAnswer) {
         ChromeBasePreference test = new ChromeBasePreference(context);
-        test.setTitle("Test the server");
+        test.setTitle(BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_TEST"));
         test.setOnPreferenceClickListener(
                 pref -> {
-                    test.setSummary("Checking…");
+                    test.setSummary(
+                            BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_UPDATE_CHECKING"));
                     String server = BrowserTrafficBridgeJni.get().getServer();
                     BrowserTrafficBridgeJni.get().checkServer(
                             answered -> {
                                 test.setSummary(
-                                        answered
-                                                ? "Server answered."
-                                                : "No answer. The address must be https, or"
-                                                        + " http on localhost, and reachable.");
+                                        BrowserTrafficBridge.string(
+                                                answered
+                                                        ? "IDS_BROWSER_TRAFFIC_SERVER_ANSWERED"
+                                                        : "IDS_BROWSER_TRAFFIC_SERVER_NO_ANSWER"));
                                 onAnswer.onResult(answered ? server : "");
                             });
                     return true;
@@ -323,11 +341,15 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
     public static void refreshServer(EditTextPreference server, ChromeBasePreference test) {
         String url = BrowserTrafficBridgeJni.get().getServer();
         server.setText(url);
-        server.setSummary(url.isEmpty() ? "Not set" : url);
+        server.setSummary(
+                url.isEmpty()
+                        ? BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_SERVER_NOT_SET")
+                        : url);
         test.setEnabled(!url.isEmpty());
     }
 
-    private static ChromeBasePreferenceCategory addCategory(PreferenceScreen screen, String title) {
+    private static ChromeBasePreferenceCategory addCategory(
+            PreferenceScreen screen, @Nullable String title) {
         ChromeBasePreferenceCategory category =
                 new ChromeBasePreferenceCategory(screen.getContext(), null);
         category.setTitle(title);
@@ -335,42 +357,37 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
         return category;
     }
 
-    private static String rowTitle(int row) {
+    /** The row's string name, as desktop's: "IDS_BROWSER_TRAFFIC_DRM". */
+    private static String rowString(int row) {
         switch (row) {
             case BrowserTrafficBridge.CERTIFICATES:
-                return "Certificate security";
+                return "IDS_BROWSER_TRAFFIC_CERTIFICATES";
             case BrowserTrafficBridge.DRM:
-                return "DRM (Widevine)";
+                return "IDS_BROWSER_TRAFFIC_DRM";
             case BrowserTrafficBridge.EXTENSIONS:
-                return "Extensions";
+                return "IDS_BROWSER_TRAFFIC_EXTENSIONS";
             default:
-                return "Content-blocker lists";
+                return "IDS_BROWSER_TRAFFIC_CONTENT_BLOCKER";
         }
+    }
+
+    private static String rowTitle(int row) {
+        return BrowserTrafficBridge.string(rowString(row));
     }
 
     private static String rowDescription(int row) {
-        switch (row) {
-            case BrowserTrafficBridge.CERTIFICATES:
-                return "Revoked certificates (CRLSet), trusted roots, Certificate Transparency"
-                        + " logs, from Google.";
-            case BrowserTrafficBridge.DRM:
-                return "Needed by Netflix, Spotify and similar. Android's MediaDrm gets its"
-                        + " certificates from Google, only directly.";
-            case BrowserTrafficBridge.EXTENSIONS:
-                return "Chrome Web Store installs, item info and updates.";
-            default:
-                return "uBlock Origin's filter lists, from the list authors.";
-        }
+        return BrowserTrafficBridge.string(rowString(row) + "_DESCRIPTION");
     }
 
+    /** Where the row comes from when it goes direct. */
     private static String rowSource(int row) {
         switch (row) {
             case BrowserTrafficBridge.EXTENSIONS:
-                return "from the Chrome Web Store";
+                return BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_FROM", "Chrome Web Store");
             case BrowserTrafficBridge.CONTENT_BLOCKER:
-                return "from the list authors";
+                return BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_FROM_LIST_AUTHORS");
             default:
-                return "from Google";
+                return BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_FROM", "Google");
         }
     }
 

@@ -59,7 +59,7 @@ helium/patches/helium/core/ublock-reconfigure-defaults.patch
 helium/patches/helium/core/ublock-dns-uncloaking.patch
 # chrome://extensions lists it, so it can be turned off.
 helium/patches/helium/ui/ublock-show-in-settings.patch
-# Its filter lists as browser traffic routes them, and "Update filter lists now", from dubna
+# Its filter lists as browser traffic routes them, and "Update uBlock Origin's filter lists", from dubna
 # (dubna/src/chrome/browser/ublock): it can be turned off, not removed, as in Helium.
 dubna/patches/ublock-lists.patch
 
@@ -185,6 +185,9 @@ patches/tennessine/extensions-shared-array-buffer.patch
 patches/tennessine/extensions-install-dialog-touch.patch
 # The install prompt for a page without a window gives up instead of crashing.
 patches/tennessine/extensions-install-prompt-window.patch
+# A dialog's custom view in a scroll view shows whatever order its properties bind in: the
+# install prompt's list.
+patches/tennessine/modal-dialog-scrollable-custom-view.patch
 # Unpacked extensions from phone storage start without reading their files on the UI thread.
 patches/tennessine/extensions-unpacked-storage-startup.patch
 # The extensions' buttons leave room for the location bar on a phone's toolbar.
