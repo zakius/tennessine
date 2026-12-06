@@ -1,0 +1,48 @@
+# Edge's add-on store's "Get" button installs: on the store's pages, the renderer gives
+# navigator.userAgentData Edge's brand and adds the chrome.webstorePrivate functions the button
+# calls, which open the extension's package URL (src/chrome/renderer/edge_add_ons). The store
+# shows its desktop site, as it sends a phone to a page about Edge for Android.
+# Our own code, written for tennessine.
+--- a/chrome/browser/ui/android/desktop_site/java/src/org/chromium/chrome/browser/desktop_site/DesktopSiteUtils.java
++++ b/chrome/browser/ui/android/desktop_site/java/src/org/chromium/chrome/browser/desktop_site/DesktopSiteUtils.java
+@@ -225,6 +225,10 @@ public class DesktopSiteUtils {
+         if (url != null && "chromewebstore.google.com".equals(url.getHost())) {
+             return true;
+         }
++        // tennessine: Edge's add-on store sends a phone to a page about Edge for Android.
++        if (url != null && "microsoftedge.microsoft.com".equals(url.getHost())) {
++            return true;
++        }
+ 
+         // If domain/global setting is enabled and window setting should not
+         // apply, override the user agent.
+--- a/chrome/renderer/BUILD.gn
++++ b/chrome/renderer/BUILD.gn
+@@ -138,6 +138,8 @@ static_library("renderer") {
+     "//chrome/common/request_header_integrity:buildflags",
+     "//chrome/common/search:mojo_bindings",
+     "//chrome/renderer/actor",
++    # tennessine: Edge's add-on store's "Get" button.
++    "//chrome/renderer/edge_add_ons",
+     "//chrome/services/speech/buildflags",
+     "//components/actor/core:features",
+     "//components/actor/core:task_id",
+--- a/chrome/renderer/chrome_content_renderer_client.cc
++++ b/chrome/renderer/chrome_content_renderer_client.cc
+@@ -58,6 +58,7 @@
+ #include "chrome/renderer/chrome_render_frame_observer.h"
+ #include "chrome/renderer/chrome_render_thread_observer.h"
+ #include "chrome/renderer/controlled_frame/controlled_frame_extensions_renderer_api_provider.h"
++#include "chrome/renderer/edge_add_ons/edge_add_ons_get_button.h"
+ #include "chrome/renderer/google_accounts_private_api_extension.h"
+ #include "chrome/renderer/loadtimes_bindings.h"
+ #include "chrome/renderer/media/flash_embed_rewrite.h"
+@@ -1489,6 +1490,8 @@ ChromeContentRendererClient::CreateSpeechRecognitionClient(
+ 
+ void ChromeContentRendererClient::RunScriptsAtDocumentStart(
+     content::RenderFrame* render_frame) {
++  // tennessine: Edge's add-on store's "Get" button.
++  edge_add_ons::MaybeEnableGetButton(render_frame);
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   extensions::ExtensionsRendererClient::Get()->RunScriptsAtDocumentStart(
+       render_frame);

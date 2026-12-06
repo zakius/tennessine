@@ -1,0 +1,40 @@
+# Edge's add-on store's package gets Chromium's visible warning about a file over plain http,
+# which the user can keep, not the silent block. Its CDN serves plain http only, and a download
+# that a navigation from an https page starts, such as its Get button's or a link's once HTTPS-First
+# mode has allowed the CDN, is mixed content, which Chromium blocked without a word.
+# Our own code, written for tennessine.
+--- a/chrome/browser/download/insecure_download_blocking.cc
++++ b/chrome/browser/download/insecure_download_blocking.cc
+@@ -27,6 +27,7 @@
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/common/url_constants.h"
++#include "extensions/buildflags/buildflags.h"
+ #include "net/base/url_util.h"
+ #include "services/network/public/cpp/is_potentially_trustworthy.h"
+ #include "third_party/blink/public/mojom/devtools/console_message.mojom.h"
+@@ -34,6 +35,10 @@
+ #include "url/gurl.h"
+ #include "url/origin.h"
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++#include "chrome/browser/off_store_installs/off_store_install_sources.h"
++#endif
++
+ using download::DownloadSource;
+ using InsecureDownloadStatus = download::DownloadItem::InsecureDownloadStatus;
+ 
+@@ -462,6 +467,13 @@ InsecureDownloadStatus GetInsecureDownloadStatusForDownload(
+         download_source == DownloadSource::WEB_CONTENTS_API) {
+       return InsecureDownloadStatus::BLOCK;
+     }
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++    // tennessine: Edge's add-on store's package, whose CDN serves plain http
++    // only, gets the visible warning too, so that it can be kept and install.
++    if (off_store_installs::IsOffStoreInstallSource(*data.item_)) {
++      return InsecureDownloadStatus::BLOCK;
++    }
++#endif
+ 
+     return InsecureDownloadStatus::SILENT_BLOCK;
+   }
