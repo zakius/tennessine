@@ -4,7 +4,7 @@
 installed there.
 
 A local HTTPS server, which --host-resolver-rules maps Opera's and Edge's
-add-on store hosts and example.com to, serves test .crx files signed by their
+add-on store hosts and a host under example.com to, serves test .crx files signed by their
 developer's key alone, as those stores' are (src/chrome/browser/
 off_store_installs). The test installs one from Opera's store: its page shows
 "Add to Opera" only to a desktop Opera's User-Agent header, and its download
@@ -48,11 +48,13 @@ from xpi_install_test import background, shows_text, tap_link, tap_text, uninsta
 OPERA = 'addons.opera.com'
 OPERA_CDN = 'addons-extensions.operacdn.com'
 EDGE = 'edge.microsoft.com'
-OTHER = 'example.com'
 # This run's file names: a name that the browser downloaded before brings up
 # "Download file again?". Edge's CDN goes under a host of its own, which
 # HTTPS-First mode hasn't been told to allow yet.
 RUN = secrets.token_hex(4)
+# The other site, under a host new each run too: Chromium doesn't warn about a .crx
+# that a tap downloads from a site visited before today.
+OTHER = f'other-{RUN}.example.com'
 EDGE_CDN = f'msedgeextensions.t{RUN}.tlu.dl.delivery.mp.microsoft.com'
 EDGE_PACKAGE = f'http://{EDGE_CDN}/filestreamingservice/files/edge-{RUN}'
 OPERA_PACKAGE = f'https://{OPERA_CDN}/media/direct/opera-{RUN}.crx'
@@ -275,8 +277,8 @@ def run_other(addon_id):
     tap_link(OTHER_LINK)
     keep_anyway()
     time.sleep(15)  # the download, and the prompt it would bring
-    assert not shows_text('Add extension'), 'an install prompt for a .crx from example.com'
-    assert not background(addon_id), 'the .crx from example.com installed'
+    assert not shows_text('Add extension'), f'an install prompt for a .crx from {OTHER}'
+    assert not background(addon_id), f'the .crx from {OTHER} installed'
 
 
 def main():
