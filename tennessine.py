@@ -505,7 +505,7 @@ def publish(apk):
 
 def test(apk):
     sys.path.insert(0, str(ROOT / 'tools'))
-    from screenshots import PACKAGE, adb, device, finish_setup, shell, wait
+    from screenshots import DATA, PACKAGE, adb, device, finish_setup, shell, wait
     out = ROOT / 'work/build/tennessine/chromium/src/out/release'
     apks = [Path(apk)] if apk else sorted(out.glob('*-x86_64.apk'))
     if len(apks) != 1 or not apks[0].is_file():
@@ -527,10 +527,27 @@ def test(apk):
         finish_setup()
         for script in sorted((ROOT / 'tools').glob('*_test.py')):
             print(f'== {script.name}', flush=True)
-            if subprocess.run([sys.executable, str(script)]).returncode:
+            code = subprocess.run([sys.executable, str(script)]).returncode
+            if code and emulator and emulator.poll() is not None:
+                # The emulator's qemu crashes now and then as Android ends an app's process, in
+                # every GPU mode (gfxstream freeing the process's GL state): start it again and
+                # run the test once more. The installed app stays.
+                print(f'== {script.name} again: the emulator crashed', flush=True)
+                emulator = device()
+                adb('root')
+                adb('wait-for-device', timeout=60)
+                # A test that saved the profile to put it back at its end (hardening, setup,
+                # traffic, ublock) couldn't, and refuses to start while its copy is there: put
+                # the profile back, as its message says.
+                for backup in shell('ls /data/local/tmp/*-profile.tar 2>/dev/null || true').split():
+                    shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete; '
+                          f'tar -C {DATA} -xpf {backup}; chcon -R "$(stat -c %C {DATA})" {DATA}; '
+                          f'rm {backup}')
+                code = subprocess.run([sys.executable, str(script)]).returncode
+            if code:
                 failed.append(script.name)
     finally:
-        if emulator:
+        if emulator and emulator.poll() is None:
             adb('emu', 'kill')
             emulator.wait(timeout=60)
     print(f'failed: {", ".join(failed)}' if failed else 'all passed')
