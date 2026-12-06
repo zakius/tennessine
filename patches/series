@@ -59,7 +59,7 @@ helium/patches/helium/core/ublock-reconfigure-defaults.patch
 helium/patches/helium/core/ublock-dns-uncloaking.patch
 # chrome://extensions lists it, so it can be turned off.
 helium/patches/helium/ui/ublock-show-in-settings.patch
-# Its filter lists as browser traffic routes them, and "Update filter lists now", from dubna
+# Its filter lists as browser traffic routes them, and "Update uBlock Origin's filter lists", from dubna
 # (dubna/src/chrome/browser/ublock): it can be turned off, not removed, as in Helium.
 dubna/patches/ublock-lists.patch
 
