@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Says tennessine where Chromium's strings say Chrome or Chromium: "Set Chrome as your default
-browser", "Customize and control Google Chrome"; and Password Manager, as Chromium calls it,
-where Android's strings say Google Password Manager. Helium's name substitution
+browser", "Customize and control Google Chrome", and where dubna's, shared with desktop
+oganesson, say oganesson; and Password Manager, as Chromium calls it, where Android's strings
+say Google Password Manager. Helium's name substitution
 (helium/utils/name_substitution.py) rewrites the .grd and .grdp strings and moves their .xtb
 translations to the new message IDs, so the translations stay; this gives it tennessine's name
 and keeps chrome:// URLs and names that aren't the browser's. post-sync.sh runs it on the tree.
@@ -22,8 +23,8 @@ KEEP = re.compile(r'Chrom(?:e|ium) (?:Root Program|Web ?[Ss]tore|Remote Desktop|
 
 
 def replace_text(text):
-    """Chrome, Chromium and Google Chrome become tennessine, except in the names above, and
-    Google Password Manager becomes Password Manager."""
+    """Chrome, Chromium, Google Chrome and oganesson become tennessine, except in the names
+    above, and Google Password Manager becomes Password Manager."""
     kept = []
 
     def keep(match):
@@ -31,7 +32,7 @@ def replace_text(text):
         return f'\0{len(kept) - 1}\0'
 
     text = KEEP.sub(keep, text)
-    text, count = re.subn(r'(?:Google )?Chrom(?:e|ium)(?!\w)', 'tennessine', text)
+    text, count = re.subn(r'(?:Google )?Chrom(?:e|ium)(?!\w)|\boganesson\b', 'tennessine', text)
     text, passwords = re.subn(r'Google Password Manager', 'Password Manager', text)
     count += passwords
     text = re.sub('\0(\\d+)\0', lambda m: kept[int(m.group(1))], text)
@@ -50,7 +51,9 @@ def check():
             ('Copyright 2026 The Chromium Authors', 'Copyright 2026 The Chromium Authors'),
             ('the Chromium open source project', 'the Chromium open source project'),
             ('Chrome and Chrome Web Store', 'tennessine and Chrome Web Store'),
-            ('Saved to Google Password Manager', 'Saved to Password Manager')]:
+            ('Saved to Google Password Manager', 'Saved to Password Manager'),
+            ('Restart oganesson to play protected content.',
+             'Restart tennessine to play protected content.')]:
         result = replace_text(before)[0]
         assert result == after, f'{before!r} -> {result!r}, not {after!r}'
 

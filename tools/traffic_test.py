@@ -22,7 +22,7 @@ every run but the DRM one, so the server must not see the ad's request.
   bundles and fetches nothing. The browser is in Polish, so uBO also picks
   Polish lists it doesn't bundle, which must wait.
   Shut in, lists updated: Shut in, in Polish, and 30 s in, the test taps
-  "Update filter lists now" in Settings > Privacy and security > Browser
+  "Update uBlock Origin's filter lists" in Settings > Privacy and security > Browser
   traffic. Then uBO, and nothing else, fetches its lists, the Polish ones too.
   Through my server: every row that can goes through a local stand-in for
   helium-services, reached through `adb reverse`: only the page, the search
@@ -178,7 +178,10 @@ SHUT_IN_WITH_SERVER = {'browser_traffic': {
     'health_check': 1,
 }}
 TRAFFIC_SETTINGS = 'org.chromium.chrome.browser.browser_traffic.BrowserTrafficSettings'
-UPDATE_LISTS = 'Update filter lists now'
+# The button that updates uBO's lists, and its answer, in Polish: the Shut in
+# runs' language (REGIONAL_LOCALE below), dubna's translation.
+UPDATE_LISTS = 'Zaktualizuj listy filtrów uBlock Origin'
+UPDATING = 'uBlock Origin je aktualizuje'
 UPDATE_SECONDS = 30
 # The catalog of lists the server stand-in rewrites, as helium-services does
 # with the one of its uBO release: that of the uBO tennessine builds in.
@@ -490,7 +493,7 @@ def serve_helium_services():
 
 
 def update_lists_now():
-    """Taps "Update filter lists now" in Settings > Privacy and security >
+    """Taps "Update uBlock Origin's filter lists" in Settings > Privacy and security >
     Browser traffic, the content-blocker row's, scrolling down to it."""
     shell(f'am start -n {PACKAGE}/{SETTINGS} --es show_fragment {TRAFFIC_SETTINGS}')
     width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm size')).groups())
@@ -502,7 +505,7 @@ def update_lists_now():
         return False
 
     wait_for(tapped, 30, UPDATE_LISTS)
-    wait_for(lambda: shows_text('Updating.'), 10, 'the update to start')
+    wait_for(lambda: shows_text(UPDATING), 10, 'the update to start')
 
 
 def run(name, local_state, mark, earlier, url, steps):

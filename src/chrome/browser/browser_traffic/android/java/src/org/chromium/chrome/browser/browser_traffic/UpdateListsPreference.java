@@ -11,19 +11,20 @@ import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.components.browser_ui.settings.ChromeBasePreference;
 
 /**
- * "Update filter lists now", for Settings > Browser traffic and setup: uBlock Origin updates its
- * lists once, the way the content-blocker row routes them, whatever its Download setting. uBO can
- * be turned off, not removed: while it is off, or the row is idle, the button waits.
+ * "Update uBlock Origin's filter lists", for Settings > Browser traffic and setup: uBlock Origin
+ * updates its lists once, the way the content-blocker row routes them, whatever its Download
+ * setting. uBO can be turned off, not removed: while it is off, or the row is idle, the button
+ * waits.
  */
 @NullMarked
 public final class UpdateListsPreference extends ChromeBasePreference {
     private final Profile mProfile;
     private boolean mRequested;
 
-    public UpdateListsPreference(Context context, Profile profile, String title) {
+    public UpdateListsPreference(Context context, Profile profile) {
         super(context);
         mProfile = profile;
-        setTitle(title);
+        setTitle(BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_UPDATE_FILTER_LISTS"));
         setOnPreferenceClickListener(
                 pref -> {
                     BrowserTrafficBridgeJni.get().updateContentBlockerListsNow(mProfile);
@@ -40,13 +41,13 @@ public final class UpdateListsPreference extends ChromeBasePreference {
         boolean idle = BrowserTrafficBridgeJni.get().isIdle(BrowserTrafficBridge.CONTENT_BLOCKER);
         setEnabled(on && !idle);
         if (!on) {
-            setSummary("uBlock Origin is turned off. Turn it on in Extensions first.");
+            setSummary(BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_BLOCKER_OFF"));
         } else if (idle) {
-            setSummary("Idle until a server is set.");
+            setSummary(BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_IDLE"));
         } else if (mRequested) {
-            setSummary("Updating. uBlock Origin's dashboard shows when each list last updated.");
+            setSummary(BrowserTrafficBridge.string("IDS_BROWSER_TRAFFIC_UPDATE_REQUESTED"));
         } else {
-            setSummary("uBlock Origin updates them in the background.");
+            setSummary(null);
         }
     }
 }

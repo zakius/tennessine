@@ -5,8 +5,10 @@
      chrome/grit/oganesson_strings.h. A part's file must be in this folder: grit reads it from
      the .grd's folder. -->
 <grit-part>
+  <part file="oganesson_browser_traffic_strings.grdp" />
   <part file="oganesson_containers_strings.grdp" />
   <part file="oganesson_firefox_add_ons_strings.grdp" />
   <part file="oganesson_firefox_sync_strings.grdp" />
   <part file="oganesson_hardening_strings.grdp" />
+  <part file="oganesson_setup_strings.grdp" />
 </grit-part>

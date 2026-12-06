@@ -49,7 +49,7 @@ COMMAND_LINE = '/data/local/tmp/chrome-command-line'
 LOCAL_STATE = f'{DATA}/app_chrome/Local State'
 PREFERENCES = f'{DATA}/app_chrome/Default/Preferences'
 SHARED_PREFS = f'{DATA}/shared_prefs/{PACKAGE}_preferences.xml'
-WELCOME = 'Choose what the browser does by itself'
+WELCOME = 'Welcome to tennessine'
 ROWS = ('certificates', 'drm', 'extensions', 'content_blocker')
 HARDENING_PREFS = ('site_isolation', 'partitioning', 'attack_surface', 'https')
 # The server's port on the device, which adb reverse takes to the host.
@@ -269,10 +269,10 @@ def kept(failures):
     tap_text('Keep these choices and finish')
     time.sleep(5)
     check(failures, 'it waits for the server to answer Test',
-          shows_text('Test the server to continue.') and not traffic().get('setup_finished'))
+          shows_text('Test the server to continue') and not traffic().get('setup_finished'))
     server = serve_connectivity_check()
     try:
-        wait_for(lambda: tap_text('Test the server'), 30, 'Test the server')
+        wait_for(lambda: tap_text('Test'), 30, 'Test')
         check(failures, 'the server answers',
               saved(lambda: shows_text('Server answered.'), 'the answer'))
         # Settings handles a rotation itself; a font size change recreates it.

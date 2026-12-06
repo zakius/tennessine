@@ -14,6 +14,7 @@ import org.chromium.base.ContextUtils;
 import org.chromium.base.IntentUtils;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.chrome.browser.IntentHandler;
+import org.chromium.chrome.browser.browser_traffic.BrowserTrafficBridge;
 import org.chromium.chrome.browser.incognito.IncognitoUtils;
 import org.chromium.chrome.browser.preferences.Pref;
 import org.chromium.chrome.browser.profiles.Profile;
@@ -63,27 +64,27 @@ public final class PrivacyOptIns {
     static String title(int optIn) {
         switch (optIn) {
             case BLOCK_THIRD_PARTY_COOKIES:
-                return "Block third-party cookies";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_COOKIES");
             case HIDE_IP_FROM_WEBRTC:
-                return "Hide your local IP address from WebRTC";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_WEBRTC");
             case DO_NOT_TRACK:
-                return "Send a \"Do Not Track\" request";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_DO_NOT_TRACK");
             default:
-                return "Open links from other apps in incognito";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_OUTSIDE_LINKS");
         }
     }
 
     static String summary(int optIn) {
         switch (optIn) {
             case BLOCK_THIRD_PARTY_COOKIES:
-                return "Sites can't use cookies to follow you across other sites.";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_COOKIES_DESCRIPTION");
             case HIDE_IP_FROM_WEBRTC:
-                return "Video calls and other WebRTC pages see only your public address. A"
-                        + " call within your local network may then fail to connect.";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_WEBRTC_DESCRIPTION");
             case DO_NOT_TRACK:
-                return "Sites decide what to do with it, and most ignore it.";
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_DO_NOT_TRACK_DESCRIPTION");
             default:
-                return "A link that another app opens here gets a new incognito tab.";
+                return BrowserTrafficBridge.string(
+                        "IDS_PRIVACY_OPT_IN_OUTSIDE_LINKS_TAB_DESCRIPTION");
         }
     }
 
