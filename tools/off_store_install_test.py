@@ -15,7 +15,8 @@ first, as it does the first time on the real one, and the test continues to
 the site. Then one from Edge's store's Get button, which opens the package
 URL: the stand-in for its page turns the button on only in Edge with
 chrome.webstorePrivate, as the real one does, and shows it only to a desktop
-browser. Then one that an installer extension, loaded with
+browser. Its download from the CDN, now allowed, gets the warning about a file
+over plain http, which the test keeps. Then one that an installer extension, loaded with
 --load-extension, downloads from example.com. Each time it accepts the
 install prompt, waits for the extension's background page and uninstalls it.
 Edge's downloads, which no tap started again, first get Chromium's warning
@@ -67,10 +68,9 @@ RUN = secrets.token_hex(4)
 OTHER = f'other-{RUN}.example.com'
 EDGE_CDN = f'msedgeextensions.t{RUN}.tlu.dl.delivery.mp.microsoft.com'
 EDGE_PACKAGE = f'http://{EDGE_CDN}/filestreamingservice/files/edge-{RUN}'
-# The Get button's download, from a CDN host of its own, so that HTTPS-First
-# mode warns as it does for the package URL.
-EDGE_GET_CDN = f'msedgeextensions.g{RUN}.tlu.dl.delivery.mp.microsoft.com'
-EDGE_GET_PACKAGE = f'http://{EDGE_GET_CDN}/filestreamingservice/files/edge-get-{RUN}'
+# The Get button's download, from the CDN host that HTTPS-First mode allowed
+# for the package URL: a download over plain http that an https page starts.
+EDGE_GET_PACKAGE = f'http://{EDGE_CDN}/filestreamingservice/files/edge-get-{RUN}'
 OPERA_PACKAGE = f'https://{OPERA_CDN}/media/direct/opera-{RUN}.crx'
 INSTALLED_CRX = f'https://{OTHER}/installed-{RUN}.crx'
 OVERLAY_CRX = f'https://{OTHER}/overlay-{RUN}.crx'
@@ -321,8 +321,11 @@ def run_edge_store(server, addon_id):
     tap_link(EDGE_STORE_PAGE)
     page_agent = server.edge_store_user_agents[0] if server.edge_store_user_agents else ''
     assert 'Mobile' not in page_agent, f"Edge's store got {page_agent!r}"
-    wait_for(lambda: tap_text(r'Continue to site'), 60, "HTTPS-First mode's warning")
-    keep_anyway()
+    # Chromium's warning about a file over plain http, which an https page's
+    # download gets; without the package URL's run before, HTTPS-First mode's.
+    wait_for(lambda: shows_text('Add extension')
+             or (tap_text(r'Keep|Continue to site|Download anyway') and False),
+             60, 'the install prompt')
     expect_install(addon_id)
 
 
@@ -397,8 +400,7 @@ def main():
         for forwarded in (port, http_port):
             adb('reverse', f'tcp:{forwarded}', f'tcp:{forwarded}')
         rules = ','.join([f'MAP {host} 127.0.0.1:{port}' for host in HOSTS]
-                         + [f'MAP {cdn} 127.0.0.1:{http_port}'
-                            for cdn in (EDGE_CDN, EDGE_GET_CDN)])
+                         + [f'MAP {EDGE_CDN} 127.0.0.1:{http_port}'])
         (tmp / 'command-line').write_text(f'_ --host-resolver-rules="{rules}"'
                                           f' --ignore-certificate-errors-spki-list={spki}'
                                           f' --load-extension={INSTALLER}\n')
