@@ -44,10 +44,13 @@
          if (id == R.id.help_id) {
 --- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
-@@ -154,6 +154,9 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+@@ -154,9 +154,12 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
          }
          org.chromium.chrome.browser.history_saving.HistorySavingSwitches.addTo(
-                 getPreferenceScreen(), getProfile(), historySavingOrder);
+                 getPreferenceScreen(),
+                 getProfile(),
+                 historySavingOrder,
+                 this::notifyPreferencesUpdated);
 +        // tennessine: Close tabs on exit, with them. Its title sorts it before theirs.
 +        org.chromium.chrome.browser.clear_on_exit.ClearOnExit.addSwitchTo(
 +                getPreferenceScreen(), historySavingOrder);

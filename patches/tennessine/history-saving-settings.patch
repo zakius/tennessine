@@ -2,7 +2,7 @@
 # browsing data (src/chrome/browser/history_saving). Its library joins chrome_java.
 --- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
-@@ -143,6 +143,18 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+@@ -143,6 +143,21 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
  
          SettingsUtils.addPreferencesFromResource(this, R.xml.privacy_preferences);
  
@@ -16,7 +16,10 @@
 +            }
 +        }
 +        org.chromium.chrome.browser.history_saving.HistorySavingSwitches.addTo(
-+                getPreferenceScreen(), getProfile(), historySavingOrder);
++                getPreferenceScreen(),
++                getProfile(),
++                historySavingOrder,
++                this::notifyPreferencesUpdated);
 +
          Preference privacyGuidePreference = findPreference(PREF_PRIVACY_GUIDE);
          // Record the launch of PG from the S&P link-row entry point

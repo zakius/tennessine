@@ -1,5 +1,6 @@
-# Setup (src/chrome/browser/setup), as oganesson's chrome://settings/setup: browser traffic and the
-# privacy opt-ins, chosen before the browser downloads anything by itself. Until it is finished,
+# Setup (src/chrome/browser/setup), as oganesson's chrome://settings/setup: Firefox Sync, browser
+# traffic, the search engine, the look, passwords, the privacy and hardening opt-ins and the default
+# browser, chosen before the browser downloads anything by itself. Until it is finished,
 # dubna's browser traffic holds every row. The tabbed activity opens it at startup until then, and
 # Settings > About runs it again. Settings > Privacy and security gets the two privacy opt-ins it
 # lacks: WebRTC's local IP address, and links from other apps in incognito, which
@@ -129,11 +130,17 @@
          android:title="@string/universal_opt_out_title"
 --- a/chrome/browser/ui/android/strings/tennessine_strings.grdp
 +++ b/chrome/browser/ui/android/strings/tennessine_strings.grdp
-@@ -53,4 +53,7 @@
+@@ -53,4 +53,13 @@
    <message name="IDS_MENU_EXIT" desc="App menu item that quits the browser. With Close tabs on exit on, the next start opens none of this session's tabs. [CHAR_LIMIT=27]">
      Exit
    </message>
 +  <message name="IDS_RUN_SETUP_TITLE" desc="Settings, About: opens the browser's setup again, which chooses browser traffic and privacy options.">
 +    Run setup again
++  </message>
++  <message name="IDS_SETUP_SYNC_OPEN" desc="Setup, Firefox Sync page: under the row that signs in, or that shows the signed-in account. The row opens the Firefox Sync settings.">
++    Opens Settings › Firefox Sync.
++  </message>
++  <message name="IDS_SETUP_DEFAULT_ALREADY" desc="Setup, Default browser page: under the disabled Make default button, when the browser is already Android's default browser.">
++    tennessine is already your default browser.
 +  </message>
  </grit-part>

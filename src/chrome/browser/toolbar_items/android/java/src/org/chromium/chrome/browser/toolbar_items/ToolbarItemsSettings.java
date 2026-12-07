@@ -108,6 +108,8 @@ public class ToolbarItemsSettings extends ChromeBaseSettingsFragment {
         Context context = getPreferenceManager().getContext();
         PreferenceScreen screen = getPreferenceScreen();
         screen.removeAll();
+        // Settings restyles the rows, at its next layout, only when told.
+        notifyPreferencesUpdated();
         List<String> items = load();
 
         // First, so a pending change isn't missed below the list.

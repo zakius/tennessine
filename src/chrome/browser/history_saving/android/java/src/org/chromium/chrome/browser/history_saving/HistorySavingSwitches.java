@@ -28,9 +28,11 @@ public final class HistorySavingSwitches {
 
     /**
      * Adds the switches to {@code group} with {@code order}. Preferences of equal order sort by
-     * title, so the titles all start with "Don't save" to stay together.
+     * title, so the titles all start with "Don't save" to stay together. {@code onRowsChanged} runs
+     * when "Don't save closed tabs" shows or hides, for the fragment to restyle its rows.
      */
-    public static void addTo(PreferenceGroup group, Profile profile, int order) {
+    public static void addTo(
+            PreferenceGroup group, Profile profile, int order, Runnable onRowsChanged) {
         PrefService prefs = UserPrefs.get(profile);
         ChromeSwitchPreference history =
                 addSwitch(
@@ -54,6 +56,7 @@ public final class HistorySavingSwitches {
                 (pref, value) -> {
                     prefs.setBoolean(SAVING_DISABLED, (Boolean) value);
                     closedTabs.setVisible((Boolean) value);
+                    onRowsChanged.run();
                     return true;
                 });
         closedTabs.setOnPreferenceChangeListener(

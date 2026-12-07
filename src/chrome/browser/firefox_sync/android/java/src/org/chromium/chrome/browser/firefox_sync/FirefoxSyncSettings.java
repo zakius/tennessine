@@ -90,6 +90,8 @@ public class FirefoxSyncSettings extends ChromeBaseSettingsFragment {
         Context context = getStyledContext();
         PreferenceScreen screen = getPreferenceScreen();
         screen.removeAll();
+        // Settings restyles the rows, at its next layout, only when told.
+        notifyPreferencesUpdated();
 
         boolean signedIn = status.optBoolean("signedIn");
         String error = status.optString("error");
