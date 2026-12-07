@@ -88,6 +88,8 @@ public class ContainersSettings extends ChromeBaseSettingsFragment {
         Context context = getStyledContext();
         PreferenceScreen screen = getPreferenceScreen();
         screen.removeAll();
+        // Settings restyles the rows, at its next layout, only when told.
+        notifyPreferencesUpdated();
         List<Container> containers = ContainersBridge.getContainers(getProfile());
 
         TextMessagePreference about = new TextMessagePreference(context, null);

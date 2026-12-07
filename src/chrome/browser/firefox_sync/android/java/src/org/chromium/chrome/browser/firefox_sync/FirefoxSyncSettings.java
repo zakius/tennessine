@@ -16,6 +16,7 @@ import android.widget.EditText;
 import androidx.appcompat.app.AlertDialog;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
+import androidx.preference.PreferenceGroup;
 import androidx.preference.PreferenceScreen;
 
 import org.json.JSONArray;
@@ -90,6 +91,8 @@ public class FirefoxSyncSettings extends ChromeBaseSettingsFragment {
         Context context = getStyledContext();
         PreferenceScreen screen = getPreferenceScreen();
         screen.removeAll();
+        // Settings restyles the rows, at its next layout, only when told.
+        notifyPreferencesUpdated();
 
         boolean signedIn = status.optBoolean("signedIn");
         String error = status.optString("error");
@@ -121,33 +124,7 @@ public class FirefoxSyncSettings extends ChromeBaseSettingsFragment {
                                 ReceiveTabsTask.schedule(0, true);
                             }));
         } else {
-            String server = status.optString("server");
-            String syncServer = status.optString("syncServer");
-            // Not EditTextPreferences: their dialog crashes in Chromium's settings.
-            Preference serverPref =
-                    button(
-                            context,
-                            "Account server",
-                            () -> editServer(context, bridge, "Account server", server, false));
-            serverPref.setSummary(server.isEmpty() ? "Not set" : server);
-            screen.addPreference(serverPref);
-            // A self-hosted syncstorage-rs, as Fenix's "Custom Sync server".
-            Preference syncServerPref =
-                    button(
-                            context,
-                            "Sync server",
-                            () -> editServer(context, bridge, "Sync server", syncServer, true));
-            syncServerPref.setSummary(
-                    syncServer.isEmpty() ? "The account server's" : syncServer);
-            screen.addPreference(syncServerPref);
-            screen.addPreference(
-                    button(
-                            context,
-                            "Use Mozilla's servers",
-                            () -> {
-                                bridge.setServer("", true);
-                                bridge.setServer(MOZILLA_SERVER, false);
-                            }));
+            addServerRows(screen, bridge, status);
             Preference signIn =
                     button(
                             context,
@@ -216,7 +193,42 @@ public class FirefoxSyncSettings extends ChromeBaseSettingsFragment {
         return status.optBoolean("signedIn") ? "Not synced yet" : "";
     }
 
-    /** The status change re-renders the summary. */
+    /**
+     * The servers to sign in with, for this screen and setup's Firefox Sync page: the account
+     * server, the sync server, and Use Mozilla's servers. A change calls {@code bridge}'s status
+     * observer, which shows them again.
+     */
+    public static void addServerRows(
+            PreferenceGroup group, FirefoxSyncBridge bridge, JSONObject status) {
+        Context context = group.getContext();
+        String server = status.optString("server");
+        String syncServer = status.optString("syncServer");
+        // Not EditTextPreferences: their dialog crashes in Chromium's settings.
+        Preference serverPref =
+                button(
+                        context,
+                        "Account server",
+                        () -> editServer(context, bridge, "Account server", server, false));
+        serverPref.setSummary(server.isEmpty() ? "Not set" : server);
+        group.addPreference(serverPref);
+        // A self-hosted syncstorage-rs, as Fenix's "Custom Sync server".
+        Preference syncServerPref =
+                button(
+                        context,
+                        "Sync server",
+                        () -> editServer(context, bridge, "Sync server", syncServer, true));
+        syncServerPref.setSummary(syncServer.isEmpty() ? "The account server's" : syncServer);
+        group.addPreference(syncServerPref);
+        group.addPreference(
+                button(
+                        context,
+                        "Use Mozilla's servers",
+                        () -> {
+                            bridge.setServer("", true);
+                            bridge.setServer(MOZILLA_SERVER, false);
+                        }));
+    }
+
     private static void editServer(
             Context context,
             FirefoxSyncBridge bridge,

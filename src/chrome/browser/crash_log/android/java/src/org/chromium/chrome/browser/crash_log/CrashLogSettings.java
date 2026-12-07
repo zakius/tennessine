@@ -36,6 +36,8 @@ public class CrashLogSettings extends ChromeBaseSettingsFragment {
         Context context = getPreferenceManager().getContext();
         PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(context);
         setPreferenceScreen(screen);
+        // Settings restyles the rows, at its next layout, only when told.
+        notifyPreferencesUpdated();
         String log = ContextUtils.getAppSharedPreferences().getString(CrashLog.PREF, "");
 
         Preference text = new Preference(context);

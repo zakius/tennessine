@@ -208,6 +208,8 @@ public class BrowserTrafficSettings extends ChromeBaseSettingsFragment {
                 !BrowserTrafficBridgeJni.get().isSetupFinished()
                         && (args == null || !args.getBoolean(FROM_SETUP)));
         mStale.setVisible(BrowserTrafficBridgeJni.get().certificatesStale());
+        // Settings restyles the rows, at its next layout, only when told.
+        notifyPreferencesUpdated();
         refreshPreset(mPreset);
         refreshServer(mServer, mTest);
         mHealthCheck.setChecked(BrowserTrafficBridgeJni.get().isHealthCheckPeriodic());

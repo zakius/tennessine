@@ -36,12 +36,15 @@ public class HardeningSettings extends ChromeBaseSettingsFragment {
         TextMessagePreference intro = new TextMessagePreference(screen.getContext(), null);
         intro.setSummary(HardeningBridgeJni.get().getIntro());
         screen.addPreference(intro);
-        addItems(screen, getProfile());
+        addItems(screen, getProfile(), this::notifyPreferencesUpdated);
         setPreferenceScreen(screen);
     }
 
-    /** The switches, then Restart now, shown while a change waits for a restart. */
-    public static void addItems(PreferenceGroup group, Profile profile) {
+    /**
+     * The switches, then Restart now, shown while a change waits for a restart. {@code
+     * onRowsChanged} runs when Restart now shows or hides, for the fragment to restyle its rows.
+     */
+    public static void addItems(PreferenceGroup group, Profile profile, Runnable onRowsChanged) {
         ChromeBasePreference restart = new ChromeBasePreference(group.getContext());
         restart.setKey("hardening_restart");
         restart.setTitle(HardeningBridgeJni.get().getRestart());
@@ -52,7 +55,12 @@ public class HardeningSettings extends ChromeBaseSettingsFragment {
                     return true;
                 });
         Runnable showRestart =
-                () -> restart.setVisible(HardeningBridgeJni.get().anyNeedsRestart());
+                () -> {
+                    boolean shown = HardeningBridgeJni.get().anyNeedsRestart();
+                    if (restart.isVisible() == shown) return;
+                    restart.setVisible(shown);
+                    onRowsChanged.run();
+                };
         for (int item : HardeningBridgeJni.get().getShownItems()) {
             group.addPreference(
                     new HardeningSwitch(group.getContext(), item, profile, showRestart));

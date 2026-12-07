@@ -21,6 +21,9 @@ profile, and finishes setup in one of its three ways.
   starts it, also with incognito in its own window, as on a large screen; Back
   goes back to that app. So does a link that starts the browser before it has
   cached the policy.
+  Its Firefox Sync page sets the account server. Restart now on its hardening
+  page, after every page before it: setup opens on that page again, not on
+  its first.
 
 traffic_test.py checks what the browser downloads before and after, and
 hardening_test.py what the hardening opt-ins do. The test
@@ -39,6 +42,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from hardening_test import INTRO as HARDENING_INTRO
+from hardening_test import RESTART, pid, scroll_until
 from screenshots import ADB, DATA, PACKAGE, UBLOCK, adb, devtools, shell
 from ublock_test import evaluate
 from xpi_install_test import shows_text, tap_text, wait_for
@@ -50,6 +55,9 @@ LOCAL_STATE = f'{DATA}/app_chrome/Local State'
 PREFERENCES = f'{DATA}/app_chrome/Default/Preferences'
 SHARED_PREFS = f'{DATA}/shared_prefs/{PACKAGE}_preferences.xml'
 WELCOME = 'Welcome to tennessine'
+# Each page's lead (Appearance's title: it has none), in order after Welcome.
+SYNC_LEAD = 'syncs bookmarks, history, passwords and open tabs with Firefox'
+TRAFFIC_LEAD = 'keep itself up to date?'
 ROWS = ('certificates', 'drm', 'extensions', 'content_blocker')
 HARDENING_PREFS = ('site_isolation', 'partitioning', 'attack_surface', 'https')
 # The server's port on the device, which adb reverse takes to the host.
@@ -202,6 +210,13 @@ def activity_object():
     return re.search(rf'ACTIVITY {PACKAGE}/.*\n\s*Local Activity (\w+)', top)[1]
 
 
+def next_page(lead):
+    """Taps Next, and waits for the page whose lead is LEAD."""
+    scroll_until(lambda: tap_text('Next'), 'Next')
+    wait_for(lambda: shows_text(lead), 30, lead)
+    time.sleep(1)  # the page's animation, which a tap would land in
+
+
 def check(failures, what, ok):
     print(f'  {"ok  " if ok else "FAIL"} {what}', flush=True)
     if not ok:
@@ -278,7 +293,8 @@ def kept(failures):
     print('an earlier profile: keep these choices and finish', flush=True)
     fresh(THROUGH_SERVER)
     check(failures, 'startup opens setup', opens_setup())
-    wait_for(lambda: tap_text('Next'), 30, 'Next')
+    next_page(SYNC_LEAD)
+    next_page(TRAFFIC_LEAD)
     check(failures, 'its preset is chosen',
           saved(lambda: shows_text('Through my server: '), 'Through my server'))
     tap_text('Keep these choices and finish')
@@ -350,6 +366,27 @@ def incognito_off(failures, window=False):
         shell(f'rm -f {COMMAND_LINE}')
 
 
+def restart_resumes(failures):
+    print('restart now during setup', flush=True)
+    fresh()
+    check(failures, 'startup opens setup', opens_setup())
+    next_page(SYNC_LEAD)
+    wait_for(lambda: tap_text("Use Mozilla.*servers"), 30, "Use Mozilla's servers")
+    check(failures, 'the Firefox Sync page sets the account server', saved(
+        lambda: shows_text('https://accounts.firefox.com'), "Mozilla's account server"))
+    for lead in (TRAFFIC_LEAD, 'Used by the address bar.', 'Appearance',
+                 'offer to save the passwords you type?',
+                 'Privacy and security has each of these too.', HARDENING_INTRO):
+        next_page(lead)
+    scroll_until(lambda: tap_text('Isolate every site'), 'Isolate every site')
+    old = pid()
+    scroll_until(lambda: tap_text(RESTART), RESTART)
+    wait_for(lambda: pid() and pid() != old, 60, 'the browser to restart')
+    check(failures, 'setup opens on its hardening page again', saved(
+        lambda: shows_text(HARDENING_INTRO), 'the hardening page'))
+    check(failures, 'not on its first', not shows_text(WELCOME))
+
+
 def main():
     adb('root')
     wait_for(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
@@ -365,6 +402,7 @@ def main():
         kept(failures)
         incognito_off(failures)
         incognito_off(failures, window=True)
+        restart_resumes(failures)
     finally:
         shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete')
         shell(f'tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')
