@@ -21,8 +21,9 @@ profile, and finishes setup in one of its three ways.
   starts it, also with incognito in its own window, as on a large screen; Back
   goes back to that app. So does a link that starts the browser before it has
   cached the policy.
-  Restart now on setup's hardening page, after every page before it: setup
-  opens on that page again, not on its first.
+  Its Firefox Sync page sets the account server. Restart now on its hardening
+  page, after every page before it: setup opens on that page again, not on
+  its first.
 
 traffic_test.py checks what the browser downloads before and after, and
 hardening_test.py what the hardening opt-ins do. The test
@@ -369,7 +370,11 @@ def restart_resumes(failures):
     print('restart now during setup', flush=True)
     fresh()
     check(failures, 'startup opens setup', opens_setup())
-    for lead in (SYNC_LEAD, TRAFFIC_LEAD, 'Used by the address bar.', 'Appearance',
+    next_page(SYNC_LEAD)
+    wait_for(lambda: tap_text("Use Mozilla.*servers"), 30, "Use Mozilla's servers")
+    check(failures, 'the Firefox Sync page sets the account server', saved(
+        lambda: shows_text('https://accounts.firefox.com'), "Mozilla's account server"))
+    for lead in (TRAFFIC_LEAD, 'Used by the address bar.', 'Appearance',
                  'offer to save the passwords you type?',
                  'Privacy and security has each of these too.', HARDENING_INTRO):
         next_page(lead)

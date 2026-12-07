@@ -104,6 +104,8 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
     private String mAnsweredServer = "";
     // Whether the user left the page since it was built.
     private boolean mLeft;
+    // The Firefox Sync page's, while the fragment lives: a server change shows the page again.
+    private @Nullable FirefoxSyncBridge mSyncBridge;
 
     /**
      * For the tabbed activity's startup (setup.patch). --disable-fre skips it, as --no-first-run
@@ -218,14 +220,29 @@ public class SetupSettings extends ChromeBaseSettingsFragment {
 
     private void addSync(PreferenceScreen screen) {
         addText(screen, string("IDS_SETUP_SYNC_TITLE"), string("IDS_SETUP_SYNC_LEAD", "Helium"));
-        FirefoxSyncBridge bridge = new FirefoxSyncBridge(getProfile(), () -> {});
-        JSONObject status = bridge.getStatus();
-        bridge.destroy();
-        String title =
-                status.optBoolean("signedIn")
-                        ? status.optString("email")
-                        : string("IDS_SETUP_SYNC_NOW");
+        if (mSyncBridge == null) {
+            mSyncBridge =
+                    new FirefoxSyncBridge(
+                            getProfile(),
+                            () -> {
+                                if (isAdded() && mPage == SYNC) showPage();
+                            });
+        }
+        JSONObject status = mSyncBridge.getStatus();
+        boolean signedIn = status.optBoolean("signedIn");
+        // Before signing in: the servers to sign in with, as Settings > Firefox Sync has them.
+        if (!signedIn) FirefoxSyncSettings.addServerRows(screen, mSyncBridge, status);
+        String title = signedIn ? status.optString("email") : string("IDS_SETUP_SYNC_NOW");
         addLink(screen, title, getString(R.string.setup_sync_open), FirefoxSyncSettings.class);
+    }
+
+    @Override
+    public void onDestroy() {
+        if (mSyncBridge != null) {
+            mSyncBridge.destroy();
+            mSyncBridge = null;
+        }
+        super.onDestroy();
     }
 
     private void addTraffic(PreferenceScreen screen) {
