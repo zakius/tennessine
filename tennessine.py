@@ -304,7 +304,8 @@ def patched_paths():
 def build_inputs():
     """(prep, src): the hash of what preparing the tree reads, and {tree path: (source, hash)}
     of our new files, dubna's then ours, as apply copies them. A new file that a patch also
-    changes counts as a prep input: copying it alone would drop the patch's change."""
+    changes counts as a prep input: copying it alone would drop the patch's change. So do the
+    strings (.grd, .grdp, .xtb): preparing writes their translations and our name into them."""
     prep = hashlib.sha256(chromium_version().encode())
     for top in PREP_INPUTS:
         for path in files_under(top):
@@ -313,7 +314,8 @@ def build_inputs():
     for top in SOURCES:
         for path in files_under(top):
             src[str(path.relative_to(ROOT / top))] = (str(path.relative_to(ROOT)), digest(path))
-    for name in sorted(patched_paths() & set(src)):
+    strings = {name for name in src if name.endswith(('.grd', '.grdp', '.xtb'))}
+    for name in sorted((patched_paths() | strings) & set(src)):
         prep.update(name.encode() + src[name][1].encode())
     return prep.hexdigest(), src
 
@@ -344,19 +346,25 @@ def build(mode, release):
         f'{build_dir}/tennessine/')
     # The tree needs preparing again only when a prep input changed or a new file went away. The
     # stamp is in the tree, so any other prepare's git clean removes it; container-build.sh
-    # writes it once a prepare is done. A changed or added new file is copied in here.
+    # writes it once a prepare is done. A new file changed or added since the stamp is copied in
+    # here. Only those: preparing changed some of the others after copying them (our name and
+    # the translations in the strings), and copying them again would undo that.
     prep, src = build_inputs()
     tree = build_dir / 'tennessine/chromium/src'
     stamp = tree / '.tennessine-prepared.json'
     last = json.loads(stamp.read_text()) if stamp.is_file() else {}
-    prepare = last.get('prep') != prep or not set(last.get('src', [])) <= set(src)
-    record = json.dumps({'prep': prep, 'src': sorted(src)})
+    hashes = {name: hash for name, (_, hash) in src.items()}
+    # A stamp from before it had each file's hash lists only the names: prepare again.
+    prepare = (last.get('prep') != prep or not isinstance(last.get('src'), dict)
+               or not set(last['src']) <= set(src))
+    record = json.dumps({'prep': prep, 'src': hashes})
     if prepare:
         (build_dir / 'prepared.json.new').write_text(record)
     else:
-        for name, (path, _) in src.items():
-            (tree / name).parent.mkdir(parents=True, exist_ok=True)
-            copy_if_changed(ROOT / path, tree / name)
+        for name, (path, hash) in src.items():
+            if last['src'].get(name) != hash:
+                (tree / name).parent.mkdir(parents=True, exist_ok=True)
+                copy_if_changed(ROOT / path, tree / name)
         stamp.write_text(record)
     # --name: one build at a time in the shared tree. -u: the tree's files stay the user's.
     os.execvp('docker', ['docker', 'run', '--rm', '-i', '--pids-limit=-1',
