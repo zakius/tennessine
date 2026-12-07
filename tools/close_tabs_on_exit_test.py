@@ -95,11 +95,17 @@ def launch():
 def open_pages(origin):
     """Opens both test pages, each in a tab, and saves the tabs (Home)."""
     for page in ('one.html', 'two.html'):
+        title = page.removesuffix('.html')
         shell(f'am start -a android.intent.action.VIEW -d {origin}/{page} {PACKAGE}')
-        wait_for(lambda: any(t['url'] == f'{origin}/{page}' for t in page_targets(origin)),
+        # DevTools lists the URL before the navigation commits (still about:blank);
+        # waiting for the page's title ensures a committed entry for TabPersistentStore.
+        wait_for(lambda: any(t['url'] == f'{origin}/{page}' and t.get('title') == title
+                             for t in page_targets(origin)),
                  30, page)
     shell('input keyevent KEYCODE_HOME')
-    time.sleep(3)
+    wait_for(lambda: saved(f'{origin}/one.html') and saved(f'{origin}/two.html'),
+             30, 'the tabs to be saved')
+    time.sleep(2)  # let tab_state0 metadata finish writing
 
 
 def restores_last_page(origin):
@@ -134,7 +140,8 @@ def exit_from_menu():
 
 def end_by_exit():
     shell(f'monkey -p {PACKAGE} -c android.intent.category.LAUNCHER 1')
-    time.sleep(3)
+    wait_for(shown, 30, 'the window to show')
+    time.sleep(1)
     exit_from_menu()
     wait_for(lambda: not pid(), 30, 'the browser to quit')
 
@@ -227,7 +234,7 @@ def new_window(url):
 
 def saved(url):
     """Whether the browser's saved tabs, all windows', have URL."""
-    return url in shell(f'cat {DATA}/app_tabs/0/* | strings')
+    return url in shell(f'cat {DATA}/app_tabs/0/* 2>/dev/null | strings || true')
 
 
 def two_windows(origin):
@@ -235,11 +242,15 @@ def two_windows(origin):
     launch()
     set_switch(True)
     shell(f'am start -a android.intent.action.VIEW -d {origin}/one.html {PACKAGE}')
-    wait_for(lambda: page_targets(f'{origin}/one.html'), 30, 'one.html')
+    wait_for(lambda: any(t.get('title') == 'one' for t in page_targets(f'{origin}/one.html')),
+             30, 'one.html')
     new_window(f'{origin}/two.html')
-    wait_for(lambda: page_targets(f'{origin}/two.html'), 30, 'two.html')
+    wait_for(lambda: any(t.get('title') == 'two' for t in page_targets(f'{origin}/two.html')),
+             30, 'two.html')
     shell('input keyevent KEYCODE_HOME')
-    time.sleep(3)
+    wait_for(lambda: saved(f'{origin}/one.html') and saved(f'{origin}/two.html'),
+             30, 'the tabs to be saved')
+    time.sleep(2)
     end_by_kill()
     launch()
     wait_for(lambda: page_targets(f'{origin}/two.html'), 30, 'the window with two.html')
