@@ -34,7 +34,8 @@ build [x64] [--release]
                      40 seconds more).
 publish [APK]        puts the APK (default: the local build's arm64 one) in the F-Droid
                      repository, https://packages.zakius.xyz/fdroid/repo, whose downloads
-                     come from the GitHub releases: the APK's must have it already.
+                     come from the GitHub releases: the APK's must have it already. Then
+                     purges the index from Cloudflare's cache (CLOUDFLARE_TOKEN_FILE).
 test [APK]           the emulator tests, tools/*_test.py, one after another on the emulator
                      (AVD tennessine, started when no device is attached and stopped again)
                      with APK installed first, default the local build's x86_64 APK (build
@@ -391,6 +392,28 @@ def build(mode, release):
 KEYS = Path.home() / '.local/share/tennessine-signing'
 FDROID = Path.home() / '.local/share/tennessine-fdroid'
 FDROID_IMAGE = 'registry.gitlab.com/fdroid/docker-executable-fdroidserver:master'
+FDROID_URL = 'https://packages.zakius.xyz/fdroid'
+# Runs on the F-Droid host, so the Cloudflare token never leaves it. Arguments: the token's file,
+# the zone's name, then the URLs to purge.
+PURGE_SCRIPT = '''
+import json, sys, urllib.request
+token = open(sys.argv[1]).read().strip()
+def api(path, body=None):
+    request = urllib.request.Request('https://api.cloudflare.com/client/v4/zones' + path,
+                                     data=body and json.dumps(body).encode(),
+                                     headers={'Authorization': 'Bearer ' + token,
+                                              'Content-Type': 'application/json'})
+    with urllib.request.urlopen(request) as response:
+        return json.load(response)['result']
+zones = api('?name=' + sys.argv[2])
+if not zones:
+    sys.exit('the Cloudflare token sees no zone ' + sys.argv[2])
+urls = sys.argv[3:]
+# Cloudflare takes at most 30 URLs a call.
+for i in range(0, len(urls), 30):
+    api('/' + zones[0]['id'] + '/purge_cache', {'files': urls[i:i + 30]})
+print('purged', len(urls), "files from Cloudflare's cache")
+'''
 
 
 def env(name):
@@ -509,7 +532,20 @@ def publish(apk):
     run('ssh', host, f'cd {path} && docker compose up -d --quiet-pull && docker compose exec -T fdroid nginx -s reload')
     run('rsync', '-a', '--delete', '--delete-excluded', '--exclude=*.apk',
         f'{FDROID}/repo', f'{FDROID}/archive', f'{target}/www/')
+    purge_cloudflare(host)
     return 0
+
+
+def purge_cloudflare(host):
+    """Cloudflare, in front of the server, keeps .jar files for hours whatever nginx says, and
+    F-Droid reads entry.jar first: with the old one, phones see no new version. So the files
+    fdroid update rewrites under the same name, the top level of repo/ and archive/, leave its
+    cache. The API token stays on the host, in the file CLOUDFLARE_TOKEN_FILE (from .env) names
+    there, and needs Cache Purge on the zone."""
+    zone = '.'.join(FDROID_URL.split('/')[2].split('.')[-2:])
+    urls = [f'{FDROID_URL}/{d}/{f.name}' for d in ('repo', 'archive')
+            for f in sorted((FDROID / d).iterdir()) if f.is_file() and f.suffix != '.apk']
+    run('ssh', host, 'python3', '-', env('CLOUDFLARE_TOKEN_FILE'), zone, *urls, input=PURGE_SCRIPT, text=True)
 
 
 def test(apk):
