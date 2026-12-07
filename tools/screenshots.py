@@ -167,6 +167,19 @@ def device():
     return emulator
 
 
+def stop_device(emulator):
+    """Stops the emulator we started, flushing its userdata first: killing QEMU
+    while the browser writes Preferences leaves a zero-byte file on ext4 replay."""
+    if not emulator or emulator.poll() is not None:
+        return
+    try:
+        adb('shell', f'am force-stop {PACKAGE}; sync', timeout=30)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        pass
+    adb('emu', 'kill')
+    emulator.wait(timeout=60)
+
+
 def open_pages():
     for page in PAGES[1:]:
         shell(f'am start -a android.intent.action.VIEW -d {WIKI}{page} {PACKAGE}')
@@ -306,9 +319,7 @@ def main():
         time.sleep(3)
         capture(out / 'android-toolbar.webp')
     finally:
-        if emulator:
-            adb('emu', 'kill')
-            emulator.wait(timeout=60)
+        stop_device(emulator)
 
 
 if __name__ == '__main__':

@@ -113,8 +113,9 @@ def edit_preferences(edit):
     """Calls EDIT with the stopped browser's "Desktop site" exceptions, then
     saves them. A fresh install has no profile until the browser's first start."""
     def has_profile():
-        return shell(f'test -e {PREFERENCES} && echo yes || true').strip() == 'yes'
+        return shell(f'test -s {PREFERENCES} && echo yes || true').strip() == 'yes'
     if not has_profile():
+        shell(f'am force-stop {PACKAGE}; rm -f {PREFERENCES}')
         shell(f'monkey -p {PACKAGE} -c android.intent.category.LAUNCHER 1')
         wait_for(has_profile, 60, 'the profile')
     shell(f'am force-stop {PACKAGE}')

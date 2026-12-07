@@ -550,7 +550,7 @@ def purge_cloudflare(host):
 
 def test(apk):
     sys.path.insert(0, str(ROOT / 'tools'))
-    from screenshots import DATA, PACKAGE, adb, device, finish_setup, shell, wait
+    from screenshots import DATA, PACKAGE, adb, device, finish_setup, shell, stop_device
     out = ROOT / 'work/build/tennessine/chromium/src/out/release'
     apks = [Path(apk)] if apk else sorted(out.glob('*-x86_64.apk'))
     if len(apks) != 1 or not apks[0].is_file():
@@ -575,6 +575,11 @@ def test(apk):
         # adbd restarts as root; wait-for-device waits for this device, not any other.
         adb('wait-for-device', timeout=60)
         shell(f'am force-stop {PACKAGE}')
+        # An emulator crash (or an earlier abrupt kill) can leave Preferences
+        # truncated to zero bytes on ext4 replay; drop it so tests don't read
+        # empty JSON.
+        prefs = f'{DATA}/app_chrome/Default/Preferences'
+        shell(f"if [ -e '{prefs}' ] && [ ! -s '{prefs}' ]; then rm -f '{prefs}'; fi")
         finish_setup()
         for script in sorted((ROOT / 'tools').glob('*_test.py')):
             print(f'== {script.name}', flush=True)
@@ -594,14 +599,14 @@ def test(apk):
                     shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete; '
                           f'tar -C {DATA} -xpf {backup}; chcon -R "$(stat -c %C {DATA})" {DATA}; '
                           f'rm {backup}')
+                shell(f"am force-stop {PACKAGE}; "
+                      f"if [ -e '{prefs}' ] && [ ! -s '{prefs}' ]; then rm -f '{prefs}'; fi")
                 code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
             if code:
                 failed.append(script.name)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-        if emulator and emulator.poll() is None:
-            adb('emu', 'kill')
-            emulator.wait(timeout=60)
+        stop_device(emulator)
     print(f'failed: {", ".join(failed)}' if failed else 'all passed')
     return 1 if failed else 0
 

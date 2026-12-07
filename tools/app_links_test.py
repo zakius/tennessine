@@ -145,20 +145,22 @@ def install_app():
 def set_rule(ids):
     """Narrows the scope of each app in IDS with RULE, in the profile's prefs."""
     shell(f'am force-stop {PACKAGE}')
+    text = shell(f"cat '{PREFERENCES}' 2>/dev/null || true")
+    prefs = json.loads(text) if text.strip() else {}
+    rules = (prefs.setdefault('oganesson', {}).setdefault('web_apps', {})
+             .setdefault('user_scope_rules', {}))
+    if all(rules.get(app_id) == [RULE] for app_id in ids):
+        return
+    for app_id in ids:
+        rules[app_id] = [RULE]
     with tempfile.TemporaryDirectory() as tmp:
         local = Path(tmp, 'Preferences')
-        adb('pull', PREFERENCES, str(local))
-        prefs = json.loads(local.read_text())
-        rules = (prefs.setdefault('oganesson', {}).setdefault('web_apps', {})
-                 .setdefault('user_scope_rules', {}))
-        if all(rules.get(app_id) == [RULE] for app_id in ids):
-            return
-        for app_id in ids:
-            rules[app_id] = [RULE]
         local.write_text(json.dumps(prefs))
         uid = shell(f'stat -c %u {DATA}').strip()
+        shell(f'mkdir -p -m 771 {DATA}/app_chrome/Default')
         adb('push', str(local), PREFERENCES)
-        shell(f"chown {uid}:{uid} '{PREFERENCES}'; restorecon '{PREFERENCES}'")
+        shell(f"chmod 600 '{PREFERENCES}'; chown -R {uid}:{uid} {DATA}/app_chrome;"
+              f' chcon -R "$(stat -c %C {DATA})" {DATA}/app_chrome')
 
 
 def browser_uid():
