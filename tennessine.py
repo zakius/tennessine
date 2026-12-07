@@ -601,6 +601,7 @@ def test(apk):
                           f'rm {backup}')
                 shell(f"am force-stop {PACKAGE}; "
                       f"if [ -e '{prefs}' ] && [ ! -s '{prefs}' ]; then rm -f '{prefs}'; fi")
+                finish_setup()
                 code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
             if code:
                 failed.append(script.name)
