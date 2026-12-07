@@ -92,27 +92,25 @@ def launch():
     time.sleep(3)  # restoring the tabs
 
 
-def open_pages(origin):
+def open_pages(one_url, two_url):
     """Opens both test pages, each in a tab, and saves the tabs (Home)."""
-    for page in ('one.html', 'two.html'):
-        title = page.removesuffix('.html')
-        shell(f'am start -a android.intent.action.VIEW -d {origin}/{page} {PACKAGE}')
+    for url, title in ((one_url, 'one'), (two_url, 'two')):
+        shell(f"am start -a android.intent.action.VIEW -d '{url}' {PACKAGE}")
         # DevTools lists the URL before the navigation commits (still about:blank);
         # waiting for the page's title ensures a committed entry for TabPersistentStore.
-        wait_for(lambda: any(t['url'] == f'{origin}/{page}' and t.get('title') == title
-                             for t in page_targets(origin)),
-                 30, page)
+        wait_for(lambda: any(t['url'] == url and t.get('title') == title
+                             for t in page_targets(url)),
+                 30, url)
     shell('input keyevent KEYCODE_HOME')
-    wait_for(lambda: saved(f'{origin}/one.html') and saved(f'{origin}/two.html'),
-             30, 'the tabs to be saved')
-    time.sleep(2)  # let tab_state0 metadata finish writing
+    wait_for(lambda: saved(one_url) and saved(two_url), 30, 'the tabs to be saved')
+    time.sleep(3)  # let tab_state0 metadata finish writing
 
 
-def restores_last_page(origin):
+def restores_last_page(two_url):
     """Whether the last test page comes back as a tab. Its tab is the one shown, which the
     browser loads as it restores the tabs; the test waits twenty seconds for it."""
     try:
-        wait_for(lambda: page_targets(f'{origin}/two.html'), 20, 'two.html')
+        wait_for(lambda: any(t['url'] == two_url for t in page_targets(two_url)), 20, two_url)
         return True
     except AssertionError:
         return False
@@ -229,7 +227,7 @@ def new_window(url):
     shell(f'am start -n {PACKAGE}/org.chromium.chrome.browser.ChromeTabbedActivity'
           f' -f 0x18000000 --ez com.android.chrome.prefer_new true'
           f' --es com.android.browser.application_id {PACKAGE} --ez create_new_tab true'
-          f' -a android.intent.action.VIEW -d {url}')
+          f" -a android.intent.action.VIEW -d '{url}'")
 
 
 def saved(url):
@@ -238,29 +236,35 @@ def saved(url):
 
 
 def two_windows(origin):
+    one_url = f'{origin}/one.html?case=tw'
+    two_url = f'{origin}/two.html?case=tw'
+    new_url = f'{origin}/two.html?new=tw'
     shell(f'am force-stop {PACKAGE}')
     launch()
     set_switch(True)
-    shell(f'am start -a android.intent.action.VIEW -d {origin}/one.html {PACKAGE}')
-    wait_for(lambda: any(t.get('title') == 'one' for t in page_targets(f'{origin}/one.html')),
+    shell(f"am start -a android.intent.action.VIEW -d '{one_url}' {PACKAGE}")
+    wait_for(lambda: any(t['url'] == one_url and t.get('title') == 'one'
+                         for t in page_targets(one_url)),
              30, 'one.html')
-    new_window(f'{origin}/two.html')
-    wait_for(lambda: any(t.get('title') == 'two' for t in page_targets(f'{origin}/two.html')),
+    new_window(two_url)
+    wait_for(lambda: any(t['url'] == two_url and t.get('title') == 'two'
+                         for t in page_targets(two_url)),
              30, 'two.html')
     shell('input keyevent KEYCODE_HOME')
-    wait_for(lambda: saved(f'{origin}/one.html') and saved(f'{origin}/two.html'),
-             30, 'the tabs to be saved')
-    time.sleep(2)
+    wait_for(lambda: saved(one_url) and saved(two_url), 30, 'the tabs to be saved')
+    time.sleep(3)
     end_by_kill()
     launch()
-    wait_for(lambda: page_targets(f'{origin}/two.html'), 30, 'the window with two.html')
+    wait_for(lambda: any(t['url'] == two_url for t in page_targets(two_url)),
+             30, 'the window with two.html')
     shell(f'am stack remove {task_id()}')
     time.sleep(3)
     # Not one.html, which the check below looks for.
-    new_window(f'{origin}/two.html?new')
-    wait_for(lambda: page_targets(f'{origin}/two.html?new'), 30, 'the new window')
+    new_window(new_url)
+    wait_for(lambda: any(t['url'] == new_url for t in page_targets(new_url)),
+             30, 'the new window')
     time.sleep(3)
-    if not saved(f'{origin}/one.html'):
+    if not saved(one_url):
         raise AssertionError('the tabs were closed')
 
 
@@ -280,17 +284,19 @@ CASES = [
 ]
 
 
-def run(origin, switch, end, kept):
+def run(origin, case_id, switch, end, kept):
+    one_url = f'{origin}/one.html?case={case_id}'
+    two_url = f'{origin}/two.html?case={case_id}'
     shell(f'am force-stop {PACKAGE}')
     launch()
     set_switch(switch)
-    open_pages(origin)
+    open_pages(one_url, two_url)
     end()
     launch()
-    found = restores_last_page(origin)
+    found = restores_last_page(two_url)
     if found != kept:
         raise AssertionError(f'the tabs were {"kept" if found else "closed"}')
-    if not kept and saved(f'{origin}/one.html'):
+    if not kept and saved(one_url):
         raise AssertionError('the saved tabs still have one.html')
 
 
@@ -315,9 +321,9 @@ def main():
         adb('reverse', f'tcp:{port}', f'tcp:{port}')
         origin = f'http://127.0.0.1:{port}'
         try:
-            for name, switch, end, kept in CASES:
+            for index, (name, switch, end, kept) in enumerate(CASES, 1):
                 try:
-                    run(origin, switch, end, kept)
+                    run(origin, f'c{index:02d}', switch, end, kept)
                     print(f'{name} pass')
                 except AssertionError as error:
                     failures += 1
