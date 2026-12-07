@@ -21,6 +21,10 @@ profile, and finishes setup in one of its three ways.
   starts it, also with incognito in its own window, as on a large screen; Back
   goes back to that app. So does a link that starts the browser before it has
   cached the policy.
+  A search engine, a theme (which recreates the activity) and an address bar
+  position chosen on their own settings screens show on setup's page on the
+  way back, and Make default makes the browser Android's default browser,
+  which the page then says; the default browser is put back after.
   Its Firefox Sync page sets the account server. Restart now on its hardening
   page, after every page before it: setup opens on that page again, not on
   its first.
@@ -32,6 +36,7 @@ command line (--policy), which a userdebug build, as the emulator's, reads.
 
 Usage: tools/setup_test.py
 """
+import html
 import http.server
 import json
 import re
@@ -58,6 +63,11 @@ WELCOME = 'Welcome to tennessine'
 # Each page's lead (Appearance's title: it has none), in order after Welcome.
 SYNC_LEAD = 'syncs bookmarks, history, passwords and open tabs with Firefox'
 TRAFFIC_LEAD = 'keep itself up to date?'
+SEARCH_LEAD = 'Used by the address bar.'
+PASSWORDS_LEAD = 'offer to save the passwords you type?'
+PRIVACY_LEAD = 'Privacy and security has each of these too.'
+DEFAULT_LEAD = 'your default browser?'
+BROWSER_ROLE = 'android.app.role.BROWSER'
 ROWS = ('certificates', 'drm', 'extensions', 'content_blocker')
 HARDENING_PREFS = ('site_isolation', 'partitioning', 'attack_surface', 'https')
 # The server's port on the device, which adb reverse takes to the host.
@@ -374,9 +384,8 @@ def restart_resumes(failures):
     wait_for(lambda: tap_text("Use Mozilla.*servers"), 30, "Use Mozilla's servers")
     check(failures, 'the Firefox Sync page sets the account server', saved(
         lambda: shows_text('https://accounts.firefox.com'), "Mozilla's account server"))
-    for lead in (TRAFFIC_LEAD, 'Used by the address bar.', 'Appearance',
-                 'offer to save the passwords you type?',
-                 'Privacy and security has each of these too.', HARDENING_INTRO):
+    for lead in (TRAFFIC_LEAD, SEARCH_LEAD, 'Appearance', PASSWORDS_LEAD, PRIVACY_LEAD,
+                 HARDENING_INTRO):
         next_page(lead)
     scroll_until(lambda: tap_text('Isolate every site'), 'Isolate every site')
     old = pid()
@@ -385,6 +394,89 @@ def restart_resumes(failures):
     check(failures, 'setup opens on its hardening page again', saved(
         lambda: shows_text(HARDENING_INTRO), 'the hardening page'))
     check(failures, 'not on its first', not shows_text(WELCOME))
+
+
+def nodes():
+    """The views on screen, as (text, bounds), in the dump's order. Settings'
+    main page stays behind setup, and comes first: setup's views are the last
+    ones with their text."""
+    shell('uiautomator dump /sdcard/ui.xml')
+    found = []
+    for node in re.findall(r'<node [^>]*>', shell('cat /sdcard/ui.xml')):
+        text = re.search(r' text="([^"]*)"', node)
+        bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+        if text and bounds:
+            found.append((html.unescape(text[1]), tuple(map(int, bounds.groups()))))
+    return found
+
+
+def tap_last(text):
+    """Taps the last view whose text is TEXT; False if none shows it."""
+    matches = [bounds for found, bounds in nodes() if found == text]
+    if not matches:
+        return False
+    x1, y1, x2, y2 = matches[-1]
+    shell(f'input tap {(x1 + x2) // 2} {(y1 + y2) // 2}')
+    return True
+
+
+def row_shows(row, text):
+    """Whether setup's ROW (its last view titled ROW) has TEXT after it."""
+    texts = [found for found, _ in nodes()]
+    if row not in texts:
+        return False
+    return text in texts[len(texts) - texts[::-1].index(row):]
+
+
+def choose(row, option, what):
+    """Opens setup's ROW, its own settings screen, taps OPTION there and goes
+    back: True once setup's ROW shows OPTION."""
+    wait_for(lambda: tap_last(row), 30, row)
+    wait_for(lambda: tap_last(option), 30, f'{option} on the {what} screen')
+    time.sleep(2)
+    shell('input keyevent KEYCODE_BACK')
+    return saved(lambda: row_shows(row, option), what)
+
+
+def linked_screens(failures):
+    """The choices that open their own settings screen, and Make default."""
+    print('choices on their own screens, and the default browser', flush=True)
+    holders = shell(f'cmd role get-role-holders {BROWSER_ROLE}').split()
+    fresh()
+    try:
+        check(failures, 'startup opens setup', opens_setup())
+        for lead in (SYNC_LEAD, TRAFFIC_LEAD, SEARCH_LEAD):
+            next_page(lead)
+        # Its row's summary is the engine in use, DuckDuckGo by default.
+        check(failures, 'the search engine row shows the engine in use',
+              row_shows('Search engine', 'DuckDuckGo'))
+        check(failures, 'another engine chosen on its screen shows on the way back',
+              choose('Search engine', 'Google', 'search engine')
+              and shows_text(SEARCH_LEAD))
+        next_page('Appearance')
+        # Dark recreates the activity: the page must stay.
+        check(failures, 'a theme chosen on its screen shows on the way back',
+              choose('Theme', 'Dark', 'theme') and shows_text('Address bar'))
+        check(failures, 'an address bar position chosen on its screen shows on the way back',
+              choose('Address bar', 'Bottom', 'address bar') and shows_text('App icon'))
+        for lead in (PASSWORDS_LEAD, PRIVACY_LEAD, HARDENING_INTRO, DEFAULT_LEAD):
+            next_page(lead)
+        wait_for(lambda: tap_last('Make default'), 30, 'Make default')
+        # Android's prompt for the browser role: a choice of browsers, the
+        # current default chosen.
+        wait_for(lambda: tap_last('tennessine'), 30, "Android's default browser prompt")
+        time.sleep(1)
+        tap_last('Set as default')
+        check(failures, 'Make default makes it the default browser', saved(
+            lambda: PACKAGE in shell(f'cmd role get-role-holders {BROWSER_ROLE}'),
+            'the browser role'))
+        check(failures, 'the page then says it is the default', saved(
+            lambda: shows_text('is already your default browser') and shows_text(DEFAULT_LEAD),
+            'the note'))
+    finally:
+        shell(f'cmd role clear-role-holders {BROWSER_ROLE}')
+        for holder in holders:
+            shell(f'cmd role add-role-holder {BROWSER_ROLE} {holder}')
 
 
 def main():
@@ -403,6 +495,7 @@ def main():
         incognito_off(failures)
         incognito_off(failures, window=True)
         restart_resumes(failures)
+        linked_screens(failures)
     finally:
         shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete')
         shell(f'tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')
