@@ -80,14 +80,16 @@ Each build's versionCode is 10^9 plus the minutes from 2026-01-01 to its commit'
    git -C helium fetch --tags && git -C helium checkout <tag>
    ```
 2. Run `./tennessine.py check`. It applies everything to a shallow checkout of the new version in `work/chromium/src` and lists what fails. After the first fetch, this takes about 30 seconds.
-3. For each failure, run `./tennessine.py check --stop`, then refresh the patch from `work/chromium/src`:
+3. For each failure, run `./tennessine.py check --stop`, then refresh the patch from `work/chromium/src`. Refresh applies the patch itself, so don't apply it there first: a patch refreshed over itself comes out mostly deleting itself. `work/` may be a link to another checkout's, where `../../../` leads elsewhere, so name the checkout in full:
    ```sh
-   ../../../tennessine.py refresh ../../../<patch>
+   <checkout>/tennessine.py refresh <checkout>/<patch>
    ```
-   Read every hunk it reports with fuzz, because fuzz can put a hunk inside the wrong `#if` or in the middle of an expression. Fix those hunks in the tree and take the fix into the patch with `../../../tennessine.py refresh <patch> <file>`.
+   Read every hunk it reports with fuzz, because fuzz can put a hunk inside the wrong `#if` or in the middle of an expression. Fix those hunks in the tree and take the fix into the patch with `<checkout>/tennessine.py refresh <checkout>/<patch> <file>`.
 4. Run `./tennessine.py build`, install the APK, and commit.
 
 To take shared fixes (Firefox-compatible Sync, no saved history), run `git -C dubna pull`, then `./tennessine.py check`.
+
+An update must never need the user to clear the app's data. Before a release that changes what the browser stores, install it over the previous release on the emulator and check that the data comes through.
 
 ## Releasing
 
