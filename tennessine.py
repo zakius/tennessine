@@ -110,11 +110,13 @@ def unpack_helium_deps(tree):
 
 def apply(stop=False):
     tree = Path.cwd()
+    # Before Helium's chromium/ folder: unpacking a download replaces its output folder, and
+    # chromium/ adds files to one (third_party/ublock/BUILD.gn), as in Helium's build.
+    unpack_helium_deps(tree)
     # Helium's new files are in its chromium/ folder (since Helium 0.22.7), which its patches
     # edit as files of the tree: Helium's utils/patches.py copies them in first.
     for top in (ROOT / 'helium/chromium', ROOT / 'dubna/src', ROOT / 'src'):
         shutil.copytree(top, tree, dirs_exist_ok=True, copy_function=copy_if_changed)
-    unpack_helium_deps(tree)
 
     patches = []
     for line in (ROOT / 'patches/series').read_text().splitlines():
@@ -279,7 +281,7 @@ def build_image(build_dir):
 # pinned downloads (deps.ini), the patches, their translations, the gclient config and hooks,
 # domain substitution's lists, and the scripts that run them. Taking in too much costs only a
 # needless prepare.
-PREP_INPUTS = ('helium/chromium_version.txt', 'helium/deps.ini', 'helium/patches', 'helium/utils',
+PREP_INPUTS = ('helium/chromium', 'helium/chromium_version.txt', 'helium/deps.ini', 'helium/patches', 'helium/utils',
                'helium/domain_regex.list', 'helium/domain_substitution.list', 'patches',
                'dubna/patches', 'dubna/l10n', 'dubna/tools/translate.py', 'res', 'post-sync.sh',
                '.gclient', 'tennessine.py', 'tools')
