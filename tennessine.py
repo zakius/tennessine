@@ -110,7 +110,9 @@ def unpack_helium_deps(tree):
 
 def apply(stop=False):
     tree = Path.cwd()
-    for top in (ROOT / 'dubna/src', ROOT / 'src'):
+    # Helium's new files are in its chromium/ folder (since Helium 0.22.7), which its patches
+    # edit as files of the tree: Helium's utils/patches.py copies them in first.
+    for top in (ROOT / 'helium/chromium', ROOT / 'dubna/src', ROOT / 'src'):
         shutil.copytree(top, tree, dirs_exist_ok=True, copy_function=copy_if_changed)
     unpack_helium_deps(tree)
 

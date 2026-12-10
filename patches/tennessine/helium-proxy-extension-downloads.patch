@@ -4,7 +4,7 @@
 # Extensions row decides (dubna's browser-traffic.patch).
 --- a/extensions/common/extension_urls.cc
 +++ b/extensions/common/extension_urls.cc
-@@ -63,7 +63,7 @@
+@@ -63,7 +63,7 @@ const GURL* g_item_snippet_url_for_test_
  const char kChromeWebstoreBaseURL[] = "https://chrome.google.com/webstore";
  const char kNewChromeWebstoreBaseURL[] = "https://chromewebstore.google.com/";
  const char kChromeWebstoreUpdateURL[] =
@@ -13,7 +13,7 @@
  const char kChromeWebstoreApiURL[] = "https://chromewebstore.googleapis.com/";
  
  const char kAppMenuUtmSource[] = "ext_app_menu";
-@@ -96,7 +96,7 @@
+@@ -96,7 +96,7 @@ GURL GetNewWebstoreLaunchURL() {
  }
  
  GURL AppendUtmSource(const GURL& url, std::string_view utm_source_value) {
@@ -22,7 +22,7 @@
  }
  
  GURL GetWebstoreExtensionsCategoryURL() {
-@@ -109,18 +109,7 @@
+@@ -109,18 +109,7 @@ std::string GetWebstoreItemDetailURLPref
  }
  
  GURL GetWebstoreItemSnippetURL(const extensions::ExtensionId& extension_id) {
@@ -42,7 +42,7 @@
  }
  
  GURL GetWebstoreBlockStatusURL() {
-@@ -138,9 +127,6 @@
+@@ -138,9 +127,6 @@ GURL GetDefaultWebstoreUpdateUrl() {
  }
  
  GURL GetWebstoreUpdateUrl() {
@@ -62,7 +62,7 @@
  #include "extensions/strings/grit/extensions_strings.h"
  #include "ui/base/l10n/l10n_util.h"
  
-@@ -60,8 +61,14 @@
+@@ -60,8 +61,14 @@ GURL ManifestURL::GetWebStoreURL(const E
  }
  
  // static
@@ -79,70 +79,9 @@
  }
  
  // static
---- /dev/null
-+++ b/extensions/common/manifest_handlers/manifest_url_patcher.cc
-@@ -0,0 +1,37 @@
-+// Copyright 2025 The Helium Authors
-+// You can use, redistribute, and/or modify this source code under
-+// the terms of the GPL-3.0 license that can be found in the LICENSE file.
-+
-+#ifndef EXTENSIONS_COMMON_MANIFEST_HANDLERS_MANIFEST_URL_PATCHER_H_
-+#define EXTENSIONS_COMMON_MANIFEST_HANDLERS_MANIFEST_URL_PATCHER_H_
-+
-+#include "extensions/common/extension_urls.h"
-+#include "url/gurl.h"
-+#include "base/notreached.h"
-+
-+namespace extension_urls {
-+
-+const char kChromeWebstoreCleanUpdateURL[] =
-+    "https://clients2.google.com/service/update2/crx";
-+
-+GURL GetOriginalWebstoreUpdateUrl() {
-+    return GURL(kChromeWebstoreCleanUpdateURL);
-+}
-+
-+bool CanPatchUpdateUrl(const GURL& url) {
-+    GURL chrome_webstore = GetOriginalWebstoreUpdateUrl();
-+    return chrome_webstore.host() == url.host();
-+}
-+
-+GURL PatchUpdateUrl(const GURL& url) {
-+    GURL chrome_webstore = GetOriginalWebstoreUpdateUrl();
-+    if (chrome_webstore.host() == url.host()) {
-+        return GetDefaultWebstoreUpdateUrl();
-+    }
-+
-+    NOTREACHED();
-+}
-+
-+}  // namespace extension_urls
-+
-+#endif  // EXTENSIONS_COMMON_MANIFEST_HANDLERS_MANIFEST_URL_PATCHER_H_
---- /dev/null
-+++ b/extensions/common/manifest_handlers/manifest_url_patcher.h
-@@ -0,0 +1,18 @@
-+// Copyright 2025 The Helium Authors
-+// You can use, redistribute, and/or modify this source code under
-+// the terms of the GPL-3.0 license that can be found in the LICENSE file.
-+
-+#ifndef EXTENSIONS_COMMON_MANIFEST_HANDLERS_MANIFEST_URL_PATCHER_H_
-+#define EXTENSIONS_COMMON_MANIFEST_HANDLERS_MANIFEST_URL_PATCHER_H_
-+
-+namespace extension_urls {
-+
-+extern const char kChromeWebstoreCleanUpdateURL[];
-+
-+GURL GetOriginalWebstoreUpdateUrl();
-+bool CanPatchUpdateUrl(const GURL& url);
-+GURL PatchUpdateUrl(const GURL& url);
-+
-+}  // namespace extension_urls
-+
-+#endif  // EXTENSIONS_COMMON_MANIFEST_HANDLERS_MANIFEST_URL_PATCHER_H_
 --- a/extensions/common/BUILD.gn
 +++ b/extensions/common/BUILD.gn
-@@ -468,6 +468,8 @@
+@@ -468,6 +468,8 @@ static_library("common") {
      "manifest_handlers/kiosk_mode_info.h",
      "manifest_handlers/manifest_url_handlers.cc",
      "manifest_handlers/manifest_url_handlers.h",
@@ -153,7 +92,7 @@
      "manifest_handlers/mime_types_handler.cc",
 --- a/extensions/common/manifest_handlers/manifest_url_handlers.h
 +++ b/extensions/common/manifest_handlers/manifest_url_handlers.h
-@@ -43,7 +43,7 @@
+@@ -43,7 +43,7 @@ struct ManifestURL : public Extension::M
    static GURL GetWebStoreURL(const Extension* extension);
  
    // Returns the Update URL for this extension.
@@ -164,7 +103,7 @@
    static bool UpdatesFromGallery(const Extension* extension);
 --- a/chrome/browser/extensions/updater/chrome_extension_downloader_factory.cc
 +++ b/chrome/browser/extensions/updater/chrome_extension_downloader_factory.cc
-@@ -53,7 +53,7 @@
+@@ -53,7 +53,7 @@ ChromeExtensionDownloaderFactory::Create
      manifest_query_params += "&testrequest=1";
    }
    downloader->set_manifest_query_params(manifest_query_params);
@@ -194,23 +133,9 @@
      registry->RegisterStringPref(prefs::kHeliumServicesOrigin, "");
    }
  
---- a/chrome/browser/resources/settings/privacy_page/services_page.html
-+++ b/chrome/browser/resources/settings/privacy_page/services_page.html
-@@ -55,6 +55,11 @@
-     </settings-toggle-button>
-     <div class="cr-col">
-         <cr-collapse id="servicesCollapse" opened="[[servicesEnabledPref_.value]]">
-+            <settings-toggle-button id="extProxyToggleButton"
-+                pref-key="helium.services.ext_proxy"
-+                label="$i18n{heliumExtProxyToggle}"
-+                sub-label="$i18n{heliumExtProxyToggleDescription}">
-+            </settings-toggle-button>
-         </cr-collapse>
-     </div>
- </div>
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-@@ -2653,6 +2653,10 @@
+@@ -2660,6 +2660,10 @@ void AddPrivacyStrings(content::WebUIDat
          IDS_SETTINGS_HELIUM_SCHEMA_NOTICE_DESCRIPTION},
        {"heliumGotIt", IDS_SETTINGS_GOT_IT},
        {"heliumSchemaIgnore", IDS_SETTINGS_HELIUM_SCHEMA_IGNORE},
@@ -223,7 +148,7 @@
          IDS_SETTINGS_HELIUM_SERVICES_OVERRIDE_DESCRIPTION},
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -1659,6 +1659,12 @@
+@@ -1679,6 +1679,12 @@
      <message name="IDS_SETTINGS_HELIUM_SERVICES_TOGGLE_DESCRIPTION" desc="Description of the toggle for enabling/disabling of all Helium services">
        When enabled, Helium will be able to connect to anonymous web services to provide additional functionality. When disabled, additional features will not work.
      </message>
@@ -236,74 +161,9 @@
      <message name="IDS_SETTINGS_HELIUM_SERVICES_OVERRIDE" desc="Text input for overriding the Helium services server">
        Use your own instance of Helium services
      </message>
---- a/components/helium_services/pref_names.h
-+++ b/components/helium_services/pref_names.h
-@@ -19,6 +19,9 @@
- inline constexpr char kHeliumServicesOrigin[] =
-     "helium.services.origin_override";
- 
-+inline constexpr char kHeliumExtProxyEnabled[] =
-+    "helium.services.ext_proxy";
-+
- }  // namespace prefs
- 
- #endif  // COMPONENTS_HELIUM_SERVICES_PREF_NAMES_H_
---- a/components/helium_services/helium_services_helpers.cc
-+++ b/components/helium_services/helium_services_helpers.cc
-@@ -7,6 +7,7 @@
- #include <optional>
- 
- #include "base/functional/bind.h"
-+#include "base/strings/stringprintf.h"
- #include "components/helium_services/pref_names.h"
- #include "components/prefs/pref_service.h"
- #include "net/base/url_util.h"
-@@ -56,6 +57,28 @@
-     return prefs.GetBoolean(prefs::kHeliumServicesEnabled);
- }
- 
-+bool ShouldAccessExtensionService(const PrefService& prefs) {
-+    return ShouldAccessServices(prefs) &&
-+            prefs.GetBoolean(prefs::kHeliumExtProxyEnabled);
-+}
-+
-+GURL GetExtensionUpdateURL(const PrefService& prefs) {
-+    if (!ShouldAccessExtensionService(prefs)) {
-+        return GetDummyURL();
-+    }
-+
-+    return GetServicesBaseURL(prefs).Resolve("/ext/");
-+}
-+
-+GURL GetWebstoreSnippetURL(const PrefService& prefs, std::string_view id) {
-+    if (!ShouldAccessExtensionService(prefs)) {
-+        return GetDummyURL();
-+    }
-+
-+    return GetServicesBaseURL(prefs).Resolve(
-+        base::StringPrintf("/ext/cws_snippet?id=%s", id));
-+}
-+
- void ConfigurePrefChangeRegistrarFor(std::string_view pref_name,
-     PrefChangeRegistrar& registrar, const base::RepeatingClosure& observer) {
-   registrar.Add(prefs::kHeliumServicesEnabled, observer);
---- a/components/helium_services/helium_services_helpers.h
-+++ b/components/helium_services/helium_services_helpers.h
-@@ -20,8 +20,11 @@
- 
- bool ShouldAccessServices(const PrefService& prefs);
- 
-+COMPONENT_EXPORT(HELIUM) bool ShouldAccessExtensionService(const PrefService& prefs);
- COMPONENT_EXPORT(HELIUM) GURL GetServicesBaseURL(const PrefService& prefs);
- COMPONENT_EXPORT(HELIUM) GURL GetDummyURL();
-+COMPONENT_EXPORT(HELIUM) GURL GetExtensionUpdateURL(const PrefService& prefs);
-+COMPONENT_EXPORT(HELIUM) GURL GetWebstoreSnippetURL(const PrefService& prefs, std::string_view id);
- COMPONENT_EXPORT(HELIUM) std::optional<GURL> GetValidUserOverridenURL(std::string_view user_url_);
- COMPONENT_EXPORT(HELIUM) void ConfigurePrefChangeRegistrarFor(std::string_view pref_name,
-                             PrefChangeRegistrar& registrar, const base::RepeatingClosure& observer);
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -598,6 +598,7 @@
+@@ -597,6 +597,7 @@ source_set("extensions") {
      "//components/favicon/content",
      "//components/guest_view/buildflags",
      "//components/guest_view/common",
@@ -328,7 +188,7 @@
  #include "url/gurl.h"
  
  namespace {
-@@ -213,11 +216,11 @@
+@@ -213,11 +216,11 @@ bool PendingExtensionManager::AddFromExt
                            creation_flags, mark_acknowledged, kRemoteInstall);
  }
  
@@ -343,7 +203,7 @@
      ManifestLocation install_source = it.second.install_source();
  
      // Some install sources read a CRX from the filesystem.  They can
-@@ -229,6 +232,17 @@
+@@ -229,6 +232,17 @@ std::list<std::string> PendingExtensionM
        continue;
      }
  
@@ -374,7 +234,7 @@
  #include "components/update_client/update_query_params.h"
  #include "content/public/browser/browser_context.h"
  #include "content/public/browser/browser_task_traits.h"
-@@ -235,6 +238,15 @@
+@@ -235,6 +238,15 @@ void ExtensionUpdater::Start() {
      CheckSoon();
      ScheduleNextCheck();
    }
@@ -390,7 +250,7 @@
  }
  
  void ExtensionUpdater::Stop() {
-@@ -800,11 +812,24 @@
+@@ -800,11 +812,24 @@ bool ExtensionUpdater::CanUseUpdateServi
      return false;
    }
  
@@ -432,7 +292,7 @@
  #include "content/public/browser/browser_context.h"
  #include "content/public/browser/browser_thread.h"
  #include "content/public/browser/download_manager.h"
-@@ -157,7 +159,6 @@
+@@ -157,7 +159,6 @@ std::string GetErrorMessageForDownloadIn
  
  }  // namespace
  
@@ -440,7 +300,7 @@
  GURL WebstoreInstaller::GetWebstoreInstallURL(const std::string& extension_id,
                                                InstallSource source) {
    std::string install_source;
-@@ -188,7 +189,10 @@
+@@ -188,7 +189,10 @@ GURL WebstoreInstaller::GetWebstoreInsta
      params.push_back(installsource_param);
    }
    params.push_back("uc");
@@ -454,7 +314,7 @@
        url_string + "?response=redirect&" +
 --- a/extensions/browser/webstore_installer.h
 +++ b/extensions/browser/webstore_installer.h
-@@ -113,7 +113,7 @@
+@@ -113,7 +113,7 @@ class WebstoreInstaller : public Extensi
    friend class base::DeleteHelper<WebstoreInstaller>;
  
    // Helper to get install URL.
@@ -474,7 +334,7 @@
  #include "components/enterprise/browser/reporting/common_pref_names.h"
  #include "components/pref_registry/pref_registry_syncable.h"
  #include "components/prefs/pref_service.h"
-@@ -145,6 +147,11 @@
+@@ -145,6 +147,11 @@ ExtensionManagement::ExtensionManagement
        pref_change_callback);
  #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC)
  
@@ -486,7 +346,7 @@
    // Note that both |global_settings_| and |default_settings_| will be null
    // before first call to Refresh(), so in order to resolve this, Refresh() must
    // be called in the initialization of ExtensionManagement.
-@@ -344,12 +351,20 @@
+@@ -344,12 +351,20 @@ GURL ExtensionManagement::GetEffectiveUp
          << "Update URL cannot be overridden to be the webstore URL!";
      return update_url;
    }
@@ -519,7 +379,7 @@
  #include "components/keyed_service/core/keyed_service.h"
  #include "extensions/browser/extension_registry_observer.h"
  #include "extensions/browser/extension_system.h"
-@@ -407,6 +408,8 @@
+@@ -407,6 +408,8 @@ class ExtensionUpdater : public KeyedSer
    raw_ptr<PrefService> prefs_ = nullptr;
    raw_ptr<Profile> profile_ = nullptr;
  
@@ -530,7 +390,7 @@
    raw_ptr<DelayedInstallManager> delayed_install_manager_ = nullptr;
 --- a/extensions/browser/pending_extension_info.h
 +++ b/extensions/browser/pending_extension_info.h
-@@ -60,6 +60,8 @@
+@@ -60,6 +60,8 @@ class PendingExtensionInfo {
    const base::Version& version() const { return version_; }
    const std::string& install_parameter() const { return install_parameter_; }
  
@@ -541,7 +401,7 @@
    // this function is run. If it returns true, the extension is installed.
 --- a/extensions/browser/pending_extension_manager.h
 +++ b/extensions/browser/pending_extension_manager.h
-@@ -145,7 +145,7 @@
+@@ -145,7 +145,7 @@ class PendingExtensionManager : public K
    // Get the list of pending IDs that should be installed from an update URL.
    // Pending extensions that will be installed from local files will not be
    // included in the set.
@@ -552,7 +412,7 @@
    void AddObserver(Observer* observer);
 --- a/extensions/browser/webstore_data_fetcher.cc
 +++ b/extensions/browser/webstore_data_fetcher.cc
-@@ -91,7 +91,8 @@
+@@ -91,7 +91,8 @@ void WebstoreDataFetcher::SetMockItemSni
  }
  
  void WebstoreDataFetcher::Start(
@@ -562,7 +422,7 @@
    if (g_mock_item_snippet_response_) {
      g_mock_item_snippet_response_->set_item_id(id_);
      delegate_->OnFetchItemSnippetParseSuccess(id_,
-@@ -99,7 +100,9 @@
+@@ -99,7 +100,9 @@ void WebstoreDataFetcher::Start(
      return;
    }
  
@@ -575,7 +435,7 @@
    // A POST request is sent with an override to GET due to server requirements.
 --- a/extensions/browser/webstore_data_fetcher.h
 +++ b/extensions/browser/webstore_data_fetcher.h
-@@ -51,7 +51,8 @@
+@@ -51,7 +51,8 @@ class WebstoreDataFetcher {
        FetchItemSnippetResponse* mock_response);
  
    // Starts the request to fetch web store data using the item snippets API.
@@ -595,7 +455,7 @@
  #include "content/public/browser/storage_partition.h"
  #include "content/public/browser/web_contents.h"
  #include "extensions/browser/blocklist_extension_prefs.h"
-@@ -76,9 +77,12 @@
+@@ -76,9 +77,12 @@ void WebstoreStandaloneInstaller::BeginI
    webstore_data_fetcher_ =
        std::make_unique<WebstoreDataFetcher>(this, GURL(), id_);
  
@@ -611,7 +471,7 @@
  //
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -934,8 +934,10 @@
+@@ -938,8 +938,10 @@ source_set("webstore_installer") {
      ":cws_item_service_proto",
      "//base",
      "//components/download/public/common:public",
@@ -644,7 +504,7 @@
  #include "components/update_client/unzip/unzip_impl.h"
  #include "components/update_client/unzipper.h"
  #include "components/update_client/update_query_params.h"
-@@ -173,6 +178,43 @@
+@@ -173,6 +178,43 @@ void ExtensionActivityDataService::OnExt
    extension_prefs_ = nullptr;
  }
  
@@ -688,7 +548,7 @@
  }  // namespace
  
  // For privacy reasons, requires encryption of the component updater
-@@ -224,7 +266,11 @@
+@@ -224,7 +266,11 @@ std::vector<GURL> ChromeUpdateClientConf
    if (url_override_.has_value()) {
      return {*url_override_};
    }
@@ -701,7 +561,7 @@
  }
  
  std::vector<GURL> ChromeUpdateClientConfig::PingUrl() const {
-@@ -243,7 +289,9 @@
+@@ -243,7 +289,9 @@ std::string ChromeUpdateClientConfig::Ge
  
  base::Version ChromeUpdateClientConfig::GetBrowserVersion() const {
    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
@@ -712,7 +572,7 @@
  }
  
  std::string ChromeUpdateClientConfig::GetChannel() const {
-@@ -344,7 +392,8 @@
+@@ -344,7 +392,8 @@ bool ChromeUpdateClientConfig::EnabledCu
    if (url_override_.has_value()) {
      return false;
    }
@@ -722,7 +582,7 @@
  }
  
  PrefService* ChromeUpdateClientConfig::GetPrefService() const {
-@@ -366,7 +415,7 @@
+@@ -366,7 +415,7 @@ bool ChromeUpdateClientConfig::IsPerUser
  std::unique_ptr<update_client::ProtocolHandlerFactory>
  ChromeUpdateClientConfig::GetProtocolHandlerFactory() const {
    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);

@@ -8,11 +8,12 @@
 # otherwise skips. Content-blocker lists are dubna's ublock-lists.patch.
 --- a/components/helium_services/helium_services_helpers.cc
 +++ b/components/helium_services/helium_services_helpers.cc
-@@ -75,12 +75,18 @@
+@@ -90,13 +90,18 @@
  }
  
  bool ShouldAccessServices(const PrefService& prefs) {
--    return prefs.GetBoolean(prefs::kHeliumServicesEnabled);
+-    return prefs.GetBoolean(prefs::kHeliumServicesEnabled) &&
+-           prefs.GetBoolean(prefs::kHeliumServicesConsented);
 +    const PrefService* local_state = browser_traffic::GetLocalState();
 +    return local_state && browser_traffic::GetServer(*local_state);
  }
@@ -29,13 +30,14 @@
 +                                    browser_traffic::Row::kExtensions);
  }
  
- GURL GetExtensionUpdateURL(const PrefService& prefs) {
-@@ -108,8 +114,13 @@
+ bool ShouldAccessDictionaryService(const PrefService& prefs) {
+@@ -115,9 +120,13 @@
  }
  
  bool ShouldAccessComponentUpdateService(const PrefService& prefs) {
 -    return ShouldAccessServices(prefs) &&
--            HasAcceptedSchema(prefs, 1);
+-            HasAcceptedSchema(prefs, 1) &&
+-            prefs.GetBoolean(prefs::kHeliumUpdateFetchingEnabled);
 +    // tennessine: components go where their rows of browser traffic say
 +    // (ChromeConfigurator::UpdateUrlFor); none of them is idle.
 +    const PrefService* local_state = browser_traffic::GetLocalState();
@@ -45,7 +47,7 @@
 +           !browser_traffic::IsIdle(*local_state, browser_traffic::Row::kDrm);
  }
  
- constexpr char kComponentServerUrl[] = "https://components.helium.computer/";
+ bool ShouldAccessUBlockAssets(const PrefService& prefs) {
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -1050,6 +1050,8 @@

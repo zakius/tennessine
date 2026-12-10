@@ -35,8 +35,9 @@ helium/patches/helium/core/search/fix-brave-name.patch
 patches/tennessine/helium-proxy-extension-downloads.patch
 helium/patches/helium/core/reenable-update-checks.patch
 helium/patches/helium/core/reduce-accept-language-headers.patch
-helium/patches/helium/core/disable-ad-topics-and-etc.patch
-patches/tennessine/helium-component-updates.patch
+helium/patches/helium/core/disable-google-features.patch
+helium/patches/helium/core/remove-dead-web-apis.patch
+helium/patches/helium/core/component-updates.patch
 # Browser traffic, from dubna: what the browser downloads by itself, and which way it goes.
 dubna/patches/browser-traffic.patch
 patches/tennessine/helium-google-android.patch
@@ -91,6 +92,8 @@ dubna/patches/app-links.patch
 dubna/patches/prerender-cross-origin-frames.patch
 # A cross-origin referrer is trimmed to its origin, whatever the page's policy, from dubna.
 dubna/patches/referrer-trim.patch
+# Accept-Language and navigator.languages name only the first language, from dubna.
+dubna/patches/accept-language.patch
 # The Autoplay site setting, from dubna (dubna/docs/autoplay.md); its Android page is ours, below.
 dubna/patches/autoplay-setting.patch
 
@@ -140,8 +143,6 @@ patches/tennessine/app-icon.patch
 patches/tennessine/new-window-side-by-side.patch
 # The phone omnibox: suggestions, their order and providers as on a phone.
 patches/tennessine/omnibox-phone.patch
-# Desktop Android's omnibox icons, without VR.
-patches/tennessine/omnibox-match-icons.patch
 # Android without Google sign-in, feed and fonts, and the name tennessine.
 patches/tennessine/degoogle-android.patch
 patches/tennessine/branding.patch
