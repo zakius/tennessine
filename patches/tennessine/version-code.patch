@@ -1,0 +1,29 @@
+# The APK's versionCode from tools/container-build.sh (android_override_version_code), which
+# Chromium 159 no longer has: without it, every build of one Chromium version had Chromium's
+# code, lower than tennessine's earlier ones, and F-Droid offered no update.
+--- a/chrome/version.gni
++++ b/chrome/version.gni
+@@ -24,6 +24,13 @@
+ # The file containing the Chrome version number.
+ chrome_version_file = "//chrome/VERSION"
+ 
++declare_args() {
++  # tennessine: the APK's versionCode in place of Chromium's, which is the same for every build
++  # of one Chromium version (tools/container-build.sh sets it). Chromium had this argument until
++  # 159.
++  android_override_version_code = ""
++}
++
+ _script_arguments = []
+ 
+ if (is_mac) {
+@@ -228,6 +235,9 @@
+                            "webview_auto_64_32_version_code",
+                            "webview_auto_64_32_high_version_code",
+                          ])
++  if (android_override_version_code != "") {
++    chrome_version_code = android_override_version_code
++  }
+ 
+   chrome_version_name = chrome_version_full
+ 
