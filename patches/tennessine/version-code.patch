@@ -17,13 +17,14 @@
  _script_arguments = []
  
  if (is_mac) {
-@@ -228,6 +235,9 @@
-                            "webview_auto_64_32_version_code",
-                            "webview_auto_64_32_high_version_code",
-                          ])
+@@ -356,6 +363,10 @@
+   } else if (is_high_end_android) {
+     chrome_version_code = chrome_high_version_code
+   }
++  # tennessine: after every choice of Chromium's above, desktop Android's included.
 +  if (android_override_version_code != "") {
 +    chrome_version_code = android_override_version_code
 +  }
  
-   chrome_version_name = chrome_version_full
- 
+   # Lookup tables for version codes.
+   # For the list of configurations that exist, see:
