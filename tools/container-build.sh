@@ -156,6 +156,15 @@ build_ours $OUT
 step "the APK"
 autoninja ${JOBS:+-j $JOBS} -C $OUT chrome_public_apk
 mv $(find $OUT/apks -name 'Chrome*.apk') out/tmp/$VERSION-$ABI.apk
+# A GN argument nothing reads is only a warning: Chromium 159 dropped android_override_version_code,
+# and the APKs had Chromium's code, lower than earlier releases' (patches/tennessine/version-code.patch).
+aapt2=$(find third_party/android_sdk/public/build-tools -name aapt2 | sort | tail -n 1)
+code=$($aapt2 dump badging out/tmp/$VERSION-$ABI.apk |
+  sed -n "s/^package: .* versionCode='\([0-9]*\)'.*/\1/p")
+if [ "$code" != "$VERSION_CODE" ]; then
+  echo "container-build.sh: the APK's versionCode is $code, not $VERSION_CODE" >&2
+  exit 1
+fi
 export PATH=$PWD/third_party/jdk/current/bin/:$PATH ANDROID_HOME=$PWD/third_party/android_sdk/public
 step "repack and sign"
 sign_apk out/tmp/$VERSION-$ABI.apk out/release/$VERSION-$ABI.apk ${RELEASE:+11}

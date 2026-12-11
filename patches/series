@@ -148,6 +148,8 @@ patches/tennessine/omnibox-phone.patch
 # Android without Google sign-in, feed and fonts, and the name tennessine.
 patches/tennessine/degoogle-android.patch
 patches/tennessine/branding.patch
+# Each build's versionCode (tools/container-build.sh), above Chromium's.
+patches/tennessine/version-code.patch
 # Settings > Privacy and security > Browser traffic (src/chrome/browser/browser_traffic/android),
 # and the rows only Android has: DRM's MediaDrm provisioning and uBlock Origin's filter lists.
 patches/tennessine/browser-traffic.patch
