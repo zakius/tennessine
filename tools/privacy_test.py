@@ -18,6 +18,8 @@ starts from a fresh profile with setup finished.
   What #71 asks that Helium's and Inox's patches already have is off in a
   fresh profile: metrics, network prediction, hyperlink auditing, Safe
   Browsing and its extended reporting, and the privacy sandbox's ad APIs.
+  Pages still have speech recognition, which Helium hides for want of a
+  backend on the desktop (patches/tennessine/helium-speech-recognition-android.patch).
   (tennessine's crash log uploads nothing.)
 
 Two local servers, on two ports of the device that adb reverse takes to the
@@ -155,6 +157,10 @@ def defaults(failures, site, other):
     check(failures, "so does the page's image's", language == 'pl-PL,pl;q=0.9', language)
     languages = evaluate(page, 'navigator.languages')
     check(failures, 'navigator.languages too', languages == ['pl-PL'], languages)
+    # Helium hides it on the desktop, which lacks a backend; Android has the system's recognizer.
+    speech = evaluate(page, "['SpeechRecognition', 'webkitSpeechRecognition'].filter(n => n in window)")
+    check(failures, 'pages have speech recognition',
+          speech == ['SpeechRecognition', 'webkitSpeechRecognition'], speech)
     url = f'{SITE}/page?secret=1'
     origin = f'{SITE}/'
     referrers = {path: site.headers[path].get('Referer') for path in ('/same', '/redirect')}

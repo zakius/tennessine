@@ -38,6 +38,7 @@ helium/patches/helium/core/reduce-accept-language-headers.patch
 helium/patches/helium/core/disable-google-features.patch
 patches/tennessine/helium-google-features-android.patch
 helium/patches/helium/core/remove-dead-web-apis.patch
+patches/tennessine/helium-speech-recognition-android.patch
 helium/patches/helium/core/component-updates.patch
 # Browser traffic, from dubna: what the browser downloads by itself, and which way it goes.
 dubna/patches/browser-traffic.patch
