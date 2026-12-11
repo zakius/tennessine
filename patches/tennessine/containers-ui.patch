@@ -51,8 +51,8 @@
 +import org.chromium.chrome.browser.containers.Containers;
  import org.chromium.chrome.browser.contextmenu.ChromeContextMenuItem.Item;
  import org.chromium.chrome.browser.contextmenu.ContextMenuCoordinator.ContextMenuItemType;
- import org.chromium.chrome.browser.devtools.DevToolsWindowAndroid;
-@@ -675,6 +676,16 @@
+ import org.chromium.chrome.browser.contextual_tasks.ContextualTasksUtils;
+@@ -690,6 +691,16 @@
                              && MultiWindowUtils.isLinkNavigationToIncognitoWindowSupported()) {
                          linkGroup.add(createListItem(Item.OPEN_IN_INCOGNITO_WINDOW));
                      }
@@ -69,7 +69,7 @@
                  } else if (mMode == ContextMenuMode.THIN_WEB_VIEW) {
                      if (mItemDelegate.supportsOpenInNewTab()) {
                          linkGroup.add(createListItem(Item.OPEN_IN_NEW_TAB));
-@@ -715,7 +726,8 @@
+@@ -730,7 +741,8 @@
                          && EphemeralTabCoordinator.isSupported()) {
                      boolean isDataUrl =
                              mParams.getUrl().getScheme().equals(UrlConstants.DATA_SCHEME);
@@ -79,7 +79,7 @@
                          // Do not show the item if BrApp/CCT opens data: url as it could potentially
                          // cause a security issue.
                          linkGroup.add(createListItem(Item.OPEN_IN_EPHEMERAL_TAB));
-@@ -1024,6 +1036,10 @@
+@@ -1044,6 +1056,10 @@
  
      @Override
      public boolean onItemSelected(int itemId) {
@@ -129,8 +129,8 @@
 +import org.chromium.chrome.browser.containers.Containers;
  import org.chromium.chrome.browser.customtabs.features.toolbar.CustomTabToolbar;
  import org.chromium.chrome.browser.data_sharing.DataSharingTabManager;
- import org.chromium.chrome.browser.dom_distiller.DomDistillerTabUtils;
-@@ -1475,6 +1476,7 @@
+ import org.chromium.chrome.browser.download.DownloadFeatures;
+@@ -1477,6 +1478,7 @@
                          }
  
                          refreshSelectedTab(tab);
@@ -138,7 +138,7 @@
                          onTabOrModelChanged();
                          // Trigger zero-suggest prefetch for already-loaded tabs; loading tabs defer
                          // to onLoadStopped().
-@@ -1570,6 +1572,7 @@
+@@ -1572,6 +1574,7 @@
                          mLocationBarModel.notifyContentChanged();
                          checkIfNtpLoaded();
                          mToolbar.onTabContentViewChanged();
@@ -146,7 +146,7 @@
                          mLocationBar.maybeShowOrClearCursorInLocationBar();
                          // Paint preview status might have been changed. Update the omnibox chip.
                          mLocationBarModel.notifySecurityStateChanged();
-@@ -4212,8 +4215,20 @@
+@@ -4213,8 +4216,20 @@
              return null;
          }
          assert openGridTabSwitcherHandler != null;
@@ -170,7 +170,7 @@
                  (tabModel, currentTabGroupId) -> {
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TabSwitcherActionMenuCoordinator.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TabSwitcherActionMenuCoordinator.java
-@@ -44,6 +44,7 @@ import org.chromium.ui.widget.RectProvider;
+@@ -44,6 +44,7 @@
  
  import java.lang.annotation.Retention;
  import java.lang.annotation.RetentionPolicy;
@@ -178,7 +178,7 @@
  
  /**
   * The main coordinator for the Tab Switcher Action Menu, responsible for creating the popup menu
-@@ -142,6 +143,9 @@ public class TabSwitcherActionMenuCoordinator {
+@@ -142,6 +143,9 @@
          }
      }
  
@@ -188,7 +188,7 @@
      private final MonotonicObservableSupplier<TabModelSelector> mTabModelSelectorSupplier;
      private final Profile mProfile;
      private final TabGroupExistenceChecker mTabGroupExistenceChecker;
-@@ -228,6 +232,8 @@ public class TabSwitcherActionMenuCoordinator {
+@@ -228,6 +232,8 @@
          itemList.add(buildListItemByMenuItemType(MenuItemType.DIVIDER));
          if (supportedMixedWindows || !isCurrentModelIncognito) {
              itemList.add(buildListItemByMenuItemType(MenuItemType.NEW_TAB));
@@ -217,7 +217,7 @@
      private static final int ON_CREATION_IPH_DELAY = 100;
  
      private final TabModelObserver mTabModelObserver =
-@@ -287,6 +289,17 @@
+@@ -286,6 +288,17 @@
          }
      }
  
@@ -237,7 +237,7 @@
          Profile profile = profileProvider.getOriginalProfile();
 --- a/chrome/browser/hub/internal/android/java/src/org/chromium/chrome/browser/hub/HubToolbarCoordinator.java
 +++ b/chrome/browser/hub/internal/android/java/src/org/chromium/chrome/browser/hub/HubToolbarCoordinator.java
-@@ -80,6 +80,13 @@
+@@ -84,6 +84,13 @@
          mActionButtonCoordinator =
                  new HubActionButtonCoordinator(
                          hubActionButton, hubToolbarView, paneManager, hubColorMixer);
@@ -253,7 +253,7 @@
                  new PropertyModel.Builder(HubToolbarProperties.ALL_KEYS)
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/TabStripSceneLayer.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/scene_layer/TabStripSceneLayer.java
-@@ -28,6 +28,7 @@
+@@ -35,6 +35,7 @@
  import org.chromium.chrome.browser.compositor.overlays.strip.StripLayoutTab;
  import org.chromium.chrome.browser.compositor.overlays.strip.StripLayoutTrailingButtonsCoordinator;
  import org.chromium.chrome.browser.compositor.overlays.strip.StripLayoutUtils;
@@ -261,7 +261,7 @@
  import org.chromium.chrome.browser.layouts.scene_layer.SceneLayer;
  import org.chromium.chrome.browser.layouts.scene_layer.SceneOverlayLayer;
  import org.chromium.chrome.browser.tab.TabId;
-@@ -392,6 +393,10 @@
+@@ -415,6 +416,10 @@
                      (StyleUtils.shouldApplyDesktopDensity() || isPinned)
                              ? StripLayoutUtils.MIN_TAB_WIDTH_DESKTOP_DP
                              : 0.f;
@@ -272,7 +272,7 @@
  
              TabStripSceneLayerJni.get()
                      .putStripTabLayer(
-@@ -450,10 +455,10 @@
+@@ -473,10 +478,10 @@
                              st.getLineWidth(),
                              Math.round(FOLIO_FOOT_LENGTH_DP * mDpToPx),
                              isPinned,

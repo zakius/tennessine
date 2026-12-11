@@ -1,8 +1,8 @@
 # Packages Firefox Sync's library (tools/build-sync-lib.sh) with the APK's native libraries.
 --- a/chrome/android/chrome_public_apk_tmpl.gni
 +++ b/chrome/android/chrome_public_apk_tmpl.gni
-@@ -393,6 +393,14 @@
-     }
+@@ -348,6 +348,14 @@
+     deps += [ "//third_party/icu:icu_assets" ]
  
      loadable_modules = []
 +    # Firefox Sync's library, built by tennessine's tools/build-sync-lib.sh

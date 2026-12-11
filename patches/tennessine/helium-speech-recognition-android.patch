@@ -1,0 +1,21 @@
+# Helium's remove-dead-web-apis hides the Web Speech API's speech recognition, whose backend
+# desktop Helium lacks. Android has one, the system's speech recognizer, as tennessine had
+# before Chromium 159: recognition stays.
+--- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
++++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+@@ -5855,6 +5855,7 @@
+     {
+       name: "ScriptedSpeechRecognition",
+       public: true,
++      status: "stable",
+       base_feature: "none",
+     },
+     {
+@@ -7171,6 +7172,7 @@
+     // This is a kill switch for the unprefixed Web Speech API.
+     {
+       name: "UnprefixedSpeechRecognition",
++      status: "stable",
+     },
+     {
+       name: "UnrestrictedMeasureUserAgentSpecificMemory",

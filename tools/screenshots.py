@@ -44,6 +44,11 @@ TOOLBAR_SETTINGS = 'org.chromium.chrome.browser.toolbar_items.ToolbarItemsSettin
 # with ANDROID_SERIAL naming the emulator.
 DEVTOOLS_PORT = int(os.environ.get('DEVTOOLS_PORT', 9333))
 
+# Every adb command of the tests goes to the emulator: without ANDROID_SERIAL (or with it empty),
+# the default emulator's serial, so that adb never picks a phone plugged in over USB. The tests
+# import this module, and the processes they start inherit the variable.
+os.environ['ANDROID_SERIAL'] = os.environ.get('ANDROID_SERIAL') or 'emulator-5554'
+
 
 class Devtools:
     """The browser's DevTools protocol over adb, for what the pages need before a
@@ -106,7 +111,14 @@ def devtools(url_part=None):
 
 
 def adb(*args, **kwargs):
-    return subprocess.run([ADB, *args], check=True, capture_output=True, **kwargs).stdout
+    try:
+        return subprocess.run([ADB, *args], check=True, capture_output=True, **kwargs).stdout
+    except subprocess.CalledProcessError as error:
+        # The exception names only the command: adb's reason is in its output.
+        output = error.stderr or error.stdout or b''
+        print(output if isinstance(output, str) else output.decode(errors='replace'),
+              file=sys.stderr, flush=True)
+        raise
 
 
 def shell(command):
@@ -154,7 +166,7 @@ def gpu():
 def device():
     """Starts the emulator unless its device is attached; returns its process or None.
     With other emulators attached, ANDROID_SERIAL (emulator-<port>) names this one."""
-    serial = os.environ.get('ANDROID_SERIAL', '')
+    serial = os.environ['ANDROID_SERIAL']
     if f'{serial}\tdevice'.encode() in adb('devices'):
         return None
     command = [str(SDK / 'emulator/emulator'), '-avd', 'tennessine', '-no-window', '-no-audio',

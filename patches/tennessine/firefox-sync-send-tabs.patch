@@ -4,7 +4,7 @@
 # picker title are reused; the strings for a received tab's notification are new.
 --- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
-@@ -56,6 +56,7 @@ import org.chromium.chrome.browser.devtools.DevToolsWindowAndroid;
+@@ -57,6 +57,7 @@
  import org.chromium.chrome.browser.download.DownloadUtils;
  import org.chromium.chrome.browser.enterprise.util.DataProtectionBridge;
  import org.chromium.chrome.browser.ephemeraltab.EphemeralTabCoordinator;
@@ -12,7 +12,7 @@
  import org.chromium.chrome.browser.firstrun.FirstRunStatus;
  import org.chromium.chrome.browser.flags.ChromeFeatureList;
  import org.chromium.chrome.browser.glic.GlicContextMenuUtils;
-@@ -732,6 +733,10 @@ public class ChromeContextMenuPopulator implements ContextMenuPopulator {
+@@ -747,6 +748,10 @@
                      linkGroup.add(createListItem(Item.COPY_LINK_TEXT));
                  }
              }
@@ -23,7 +23,7 @@
              if (areMandatoryFlowsCompleted(getProfile())) {
                  if (!mItemDelegate.isIncognito()
                          && UrlUtilities.isDownloadableScheme(mParams.getLinkUrl())
-@@ -1233,7 +1238,14 @@ public class ChromeContextMenuPopulator implements ContextMenuPopulator {
+@@ -1262,7 +1267,14 @@
          } else if (itemId == R.id.contextmenu_send_tab_to_self) {
              recordContextMenuSelection(ContextMenuUma.Action.SEND_TAB_TO_SELF);
              Tab tab = getTab();
@@ -41,15 +41,15 @@
          } else if (itemId == R.id.contextmenu_translate) {
 --- a/chrome/browser/share/android/java/src/org/chromium/chrome/browser/share/ChromeProvidedSharingOptionsProviderBase.java
 +++ b/chrome/browser/share/android/java/src/org/chromium/chrome/browser/share/ChromeProvidedSharingOptionsProviderBase.java
-@@ -18,6 +18,7 @@ import org.chromium.base.supplier.MonotonicObservableSupplier;
+@@ -18,6 +18,7 @@
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.chrome.R;
 +import org.chromium.chrome.browser.firefox_sync.SendTab;
- import org.chromium.chrome.browser.preferences.Pref;
+ import org.chromium.chrome.browser.printing.PrintingDelegate;
  import org.chromium.chrome.browser.profiles.Profile;
  import org.chromium.chrome.browser.screenshot_protection.ScreenshotProtectionController;
-@@ -323,7 +324,8 @@ public abstract class ChromeProvidedSharingOptionsProviderBase {
+@@ -323,7 +324,8 @@
      private void maybeAddSendTabToSelfFirstPartyOption() {
          Integer sendTabToSelfDisplayReason =
                  SendTabToSelfAndroidBridge.getEntryPointDisplayReason(mProfile, mUrl);
@@ -59,7 +59,7 @@
              mOrderedFirstPartyOptions.add(createSendTabToSelfFirstPartyOption());
          }
      }
-@@ -450,6 +452,11 @@ public abstract class ChromeProvidedSharingOptionsProviderBase {
+@@ -451,6 +453,11 @@
                  .setFeatureNameForMetrics(USER_ACTION_SEND_TAB_TO_SELF_SELECTED)
                  .setOnClickCallback(
                          (view) -> {
@@ -86,7 +86,7 @@
  </grit-part>
 --- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_pl.xtb
 +++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_pl.xtb
-@@ -2167,4 +2167,6 @@ Aby zmienić to ustawienie, <ph name="BEGIN_LINK" />wyczyść dane Chrome na swo
+@@ -2202,4 +2202,6 @@
  <translation id="992745192656291733">Liczba kart: <ph name="TAB_COUNT" /></translation>
  <translation id="996149300115483134">Menu karty kanału jest zamknięte</translation>
  <translation id="99907655649633293"><ph name="TAB_TITLE" />, karta incognito</translation>

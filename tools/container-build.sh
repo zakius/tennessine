@@ -47,11 +47,16 @@ build_ours() {
   [ -z "$ours" ] || autoninja ${JOBS:+-j $JOBS} -C "$1" -k 0 $ours
 }
 
-# The checkouts of gclient's dependencies in the tree in the current directory: the gitlinks of
-# its HEAD that have one.
+# The checkouts of gclient's dependencies in the tree in the current directory (or in $1): the
+# gitlinks of its HEAD that have one, and theirs in turn. Domain substitution edits nested ones
+# too (dawn's third_party/EGL-Registry/src), and gclient sync stops on their changes.
 dependencies() {
-  git ls-tree -r HEAD | awk '$2 == "commit" { print $4 }' | while read -r dep; do
-    if [ -e "$dep/.git" ]; then echo "$PWD/$dep"; fi
+  local top=${1:-$PWD}
+  git -C "$top" ls-tree -r HEAD | awk '$2 == "commit" { print $4 }' | while read -r dep; do
+    if [ -e "$top/$dep/.git" ]; then
+      echo "$top/$dep"
+      dependencies "$top/$dep"
+    fi
   done
 }
 

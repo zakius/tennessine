@@ -30,7 +30,7 @@
      return false;
    }
 -  return (ShouldSkipGoogleApiKeyConfigurationCheck() ||
--          google_apis::HasAPIKeyConfigured()) &&
+-          google_apis::IsGoogleChromeAPIKeyUsed()) &&
 +  // tennessine: only with the switch. The models come from Google's
 +  // optimization guide server, which oganesson never asks: it has no Google
 +  // API key.
