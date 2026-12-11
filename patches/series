@@ -36,6 +36,7 @@ patches/tennessine/helium-proxy-extension-downloads.patch
 helium/patches/helium/core/reenable-update-checks.patch
 helium/patches/helium/core/reduce-accept-language-headers.patch
 helium/patches/helium/core/disable-google-features.patch
+patches/tennessine/helium-google-features-android.patch
 helium/patches/helium/core/remove-dead-web-apis.patch
 helium/patches/helium/core/component-updates.patch
 # Browser traffic, from dubna: what the browser downloads by itself, and which way it goes.

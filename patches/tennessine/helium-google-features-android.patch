@@ -1,0 +1,27 @@
+# Helium's disable-google-features, fitted to Android: on Android the AutofillAi server model is
+# declared as a country-restricted feature, which Helium's plain definition doesn't match, and
+# global_features.cc doesn't include chrome_features.h, for the kGlic check Helium adds, on
+# Android.
+--- a/components/autofill/core/common/autofill_features.h
++++ b/components/autofill/core/common/autofill_features.h
+@@ -109,8 +109,8 @@
+ COMPONENT_EXPORT(AUTOFILL)
+ BASE_DECLARE_FEATURE_PARAM(std::string,
+                            kAutofillAiSavePromptSurveyDeclinedTriggerId);
+-COMPONENT_EXPORT(AUTOFILL)
+-DECLARE_FEATURE_WITH_MOBILE_COUNTRY_RESTRICTION(kAutofillAiServerModel);
++// tennessine: Helium's disable-google-features defines it as a plain feature, off.
++COMPONENT_EXPORT(AUTOFILL) BASE_DECLARE_FEATURE(kAutofillAiServerModel);
+ COMPONENT_EXPORT(AUTOFILL)
+ BASE_DECLARE_FEATURE_PARAM(base::TimeDelta, kAutofillAiServerModelCacheAge);
+ COMPONENT_EXPORT(AUTOFILL)
+--- a/chrome/browser/global_features.cc
++++ b/chrome/browser/global_features.cc
+@@ -27,6 +27,7 @@
+ #include "chrome/browser/safe_browsing/advanced_protection/application_advanced_protection_status_detector.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/views/frame/glass_frame_service.h"
++#include "chrome/common/chrome_features.h"
+ #include "components/application_locale_storage/application_locale_storage.h"
+ #include "components/browser_apis/tab_drag/sessions/tab_drag_session_manager.h"
+ #include "components/on_device_translation/buildflags/buildflags.h"
