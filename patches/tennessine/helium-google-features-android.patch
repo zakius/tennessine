@@ -1,7 +1,9 @@
 # Helium's disable-google-features, fitted to Android: on Android the AutofillAi server model is
 # declared as a country-restricted feature, which Helium's plain definition doesn't match, and
 # global_features.cc doesn't include chrome_features.h, for the kGlic check Helium adds, on
-# Android.
+# Android. With the segmentation platform off there is no home modules card registry, which
+# Android's new tab page used without a check, crashing as the first tab opened: without it,
+# the modules come in their fixed order, as without the ranker.
 --- a/components/autofill/core/common/autofill_features.h
 +++ b/components/autofill/core/common/autofill_features.h
 @@ -109,8 +109,8 @@
@@ -25,3 +27,66 @@
  #include "components/application_locale_storage/application_locale_storage.h"
  #include "components/browser_apis/tab_drag/sessions/tab_drag_session_manager.h"
  #include "components/on_device_translation/buildflags/buildflags.h"
+--- a/components/segmentation_platform/embedder/home_modules/rank_fetcher_helper.h
++++ b/components/segmentation_platform/embedder/home_modules/rank_fetcher_helper.h
+@@ -29,6 +29,10 @@
+                           scoped_refptr<InputContext> input_context,
+                           ClassificationResultCallback callback);
+ 
++  // tennessine: the modules in their fixed order, as without the ranker. For when the
++  // segmentation platform is off (Helium's disable-google-features), and so is the registry.
++  static void GetFixedRank(ClassificationResultCallback callback);
++
+  private:
+   void OnGotModuleInputKeys(SegmentationPlatformService* segmentation_service,
+                             const PredictionOptions& module_prediction_options,
+--- a/components/segmentation_platform/embedder/home_modules/rank_fetcher_helper.cc
++++ b/components/segmentation_platform/embedder/home_modules/rank_fetcher_helper.cc
+@@ -49,6 +49,11 @@
+ RankFetcherHelper::RankFetcherHelper() = default;
+ RankFetcherHelper::~RankFetcherHelper() = default;
+ 
++// static
++void RankFetcherHelper::GetFixedRank(ClassificationResultCallback callback) {
++  RunFixedRankingResult(std::move(callback));
++}
++
+ void RankFetcherHelper::GetHomeModulesRank(
+     SegmentationPlatformService* segmentation_service,
+     const PredictionOptions& module_prediction_options,
+--- a/chrome/browser/segmentation_platform/android/home_modules_ranking_helper.cc
++++ b/chrome/browser/segmentation_platform/android/home_modules_ranking_helper.cc
+@@ -57,6 +57,13 @@
+   segmentation_platform::PredictionOptions native_prediction_options =
+       segmentation_platform::PredictionOptionsAndroid::
+           ToNativePredictionOptions(env, prediction_options);
++  // tennessine: no registry with the segmentation platform off.
++  if (!registry) {
++    segmentation_platform::home_modules::RankFetcherHelper::GetFixedRank(
++        base::BindOnce(&RunGetClassificationResultCallback,
++                       jni_zero::ScopedJavaGlobalRef<jobject>(callback)));
++    return;
++  }
+   registry->get_rank_fetcher_helper()->GetHomeModulesRank(
+       service, native_prediction_options, native_input_context,
+       base::BindOnce(&RunGetClassificationResultCallback,
+@@ -70,6 +77,9 @@
+   segmentation_platform::home_modules::HomeModulesCardRegistry* registry =
+       segmentation_platform::SegmentationPlatformServiceFactory::
+           GetHomeModulesCardRegistry(profile);
++  if (!registry) {
++    return;
++  }
+   registry->NotifyCardShown(card_label.c_str());
+ }
+ 
+@@ -80,6 +90,9 @@
+   segmentation_platform::home_modules::HomeModulesCardRegistry* registry =
+       segmentation_platform::SegmentationPlatformServiceFactory::
+           GetHomeModulesCardRegistry(profile);
++  if (!registry) {
++    return;
++  }
+   registry->NotifyCardInteracted(card_label.c_str());
+ }
+ 

@@ -106,7 +106,14 @@ def devtools(url_part=None):
 
 
 def adb(*args, **kwargs):
-    return subprocess.run([ADB, *args], check=True, capture_output=True, **kwargs).stdout
+    try:
+        return subprocess.run([ADB, *args], check=True, capture_output=True, **kwargs).stdout
+    except subprocess.CalledProcessError as error:
+        # The exception names only the command: adb's reason is in its output.
+        output = error.stderr or error.stdout or b''
+        print(output if isinstance(output, str) else output.decode(errors='replace'),
+              file=sys.stderr, flush=True)
+        raise
 
 
 def shell(command):
@@ -153,8 +160,9 @@ def gpu():
 
 def device():
     """Starts the emulator unless its device is attached; returns its process or None.
-    With other emulators attached, ANDROID_SERIAL (emulator-<port>) names this one."""
-    serial = os.environ.get('ANDROID_SERIAL', '')
+    With other emulators attached, ANDROID_SERIAL (emulator-<port>) names this one. Without it,
+    the emulator's default serial, so that adb never picks a phone plugged in over USB."""
+    serial = os.environ.setdefault('ANDROID_SERIAL', 'emulator-5554')
     if f'{serial}\tdevice'.encode() in adb('devices'):
         return None
     command = [str(SDK / 'emulator/emulator'), '-avd', 'tennessine', '-no-window', '-no-audio',
