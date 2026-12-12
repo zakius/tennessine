@@ -21,11 +21,15 @@ from pathlib import Path
 import os
 DATA = PACKAGE = 'dummy'
 def adb(command, *args, **kwargs):
+    if command == 'wait-for-disconnect':
+        Path('detached').touch()
     if command == 'install':
         Path(os.environ['ANDROID_SERIAL']).open('a').write('installed\\n')
 def shell(cmd): return '33'
 def device(isolated, tmp):
-    assert isolated
+    assert isolated and Path(tmp).is_dir()
+    if Path('crashed').exists() and os.environ['ANDROID_SERIAL'] == 'emulator-5576':
+        assert Path('detached').exists()
     return type('Emulator', (), {'poll': lambda self: 1 if Path('crashed').exists() else None})()
 def finish_setup(): pass
 def stop_device(emulator): pass

@@ -602,11 +602,8 @@ def run_tests(apk, scripts, isolated=False):
     if len(apks) != 1 or not apks[0].is_file():
         sys.exit(f'tennessine: expected one APK, found {[str(a) for a in apks]}; build x64 makes it')
     failed = []
-    # The tests' temporary files (one copies the 213 MB APK) go under work/, on disk: the host's
-    # /tmp is a tmpfs with a per-user quota that other work fills. One folder per run, as
-    # sessions share work/.
-    (ROOT / 'work').mkdir(exist_ok=True)
-    tmp = tempfile.mkdtemp(prefix='test-tmp-', dir=ROOT / 'work')
+    # Short, disk-backed paths for emulator sockets, overlays and test APKs.
+    tmp = tempfile.mkdtemp(prefix='tn-', dir=Path.home() / '.cache')
     tests_env = {**os.environ, 'TMPDIR': tmp}
 
     def install():
