@@ -665,7 +665,7 @@ def main():
     parser.add_argument('apk', nargs='?')
     args = parser.parse_args()
     adb('root')
-    wait_for(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
+    adb('wait-for-device', timeout=30)
     if args.apk:
         adb('install', '-r', args.apk)
     if shell(f'ls {BACKUP} 2>/dev/null || true').strip():

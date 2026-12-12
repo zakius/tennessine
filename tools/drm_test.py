@@ -91,7 +91,7 @@ def main():
     if args.apk:
         adb('install', '-r', args.apk)
     adb('root')
-    wait_for(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
+    adb('wait-for-device', timeout=30)
     shell(f'am force-stop {PACKAGE}')
     # A browser never started has neither file yet.
     for name, path in FILES.items():

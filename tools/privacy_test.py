@@ -215,7 +215,7 @@ def hidden(failures):
 
 def main():
     adb('root')
-    wait_for(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
+    adb('wait-for-device', timeout=30)
     if shell(f'ls {BACKUP} 2>/dev/null || true').strip():
         sys.exit(f'{BACKUP}: an earlier run stopped before putting the profile back; see'
                  ' traffic_test.py for how to restore it.')
