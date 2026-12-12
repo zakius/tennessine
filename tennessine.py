@@ -622,7 +622,7 @@ def run_tests(apk, scripts, isolated=False):
 
     emulator = None
     try:
-        emulator = device(isolated=isolated)
+        emulator = device(isolated=isolated, tmp=tmp)
         install()
         for script in scripts:
             print(f'== {script.name}', flush=True)
@@ -631,7 +631,7 @@ def run_tests(apk, scripts, isolated=False):
                 # The emulator's qemu crashes now and then as Android ends an app's process, in
                 # every GPU mode. Read-only AVDs lose the install on restart.
                 print(f'== {script.name} again: the emulator crashed', flush=True)
-                emulator = device(isolated=isolated)
+                emulator = device(isolated=isolated, tmp=tmp)
                 if not isolated:
                     adb('root')
                     adb('wait-for-device', timeout=60)
@@ -645,8 +645,10 @@ def run_tests(apk, scripts, isolated=False):
             if code:
                 failed.append(script.name)
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-        stop_device(emulator)
+        try:
+            stop_device(emulator)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
     print(f'failed: {", ".join(failed)}' if failed else 'all passed')
     return 1 if failed else 0
 

@@ -163,7 +163,7 @@ def gpu():
     return 'host' if x_server and any(Path('/dev/dri').glob('renderD*')) else 'swiftshader_indirect'
 
 
-def device(isolated=False):
+def device(isolated=False, tmp=None):
     """Starts the emulator unless its device is attached; returns its process or None.
     With other emulators attached, ANDROID_SERIAL (emulator-<port>) names this one."""
     serial = os.environ['ANDROID_SERIAL']
@@ -178,7 +178,8 @@ def device(isolated=False):
         command += ['-read-only', '-no-snapshot-load']
     if serial.startswith('emulator-'):
         command += ['-port', serial.removeprefix('emulator-')]
-    emulator = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    env = dict(os.environ, TMPDIR=tmp, ANDROID_TMP=tmp) if tmp else None
+    emulator = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait(lambda: subprocess.run([ADB, 'shell', 'getprop', 'sys.boot_completed'],
                                     capture_output=True).stdout.strip() == b'1', 300, 'the emulator')
