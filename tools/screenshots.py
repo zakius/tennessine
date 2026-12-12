@@ -180,9 +180,15 @@ def device(isolated=False, tmp=None):
         command += ['-port', serial.removeprefix('emulator-')]
     env = dict(os.environ, TMPDIR=tmp, ANDROID_TMP=tmp) if tmp else None
     emulator = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def booted():
+        if emulator.poll() is not None:
+            sys.exit(f'{serial} exited before completing boot')
+        return subprocess.run([ADB, 'shell', 'getprop', 'sys.boot_completed'],
+                              capture_output=True).stdout.strip() == b'1'
+
     try:
-        wait(lambda: subprocess.run([ADB, 'shell', 'getprop', 'sys.boot_completed'],
-                                    capture_output=True).stdout.strip() == b'1', 300, 'the emulator')
+        wait(booted, 300, 'the emulator')
     except BaseException:
         emulator.terminate()
         emulator.wait(timeout=60)

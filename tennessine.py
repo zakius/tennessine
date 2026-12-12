@@ -631,6 +631,8 @@ def run_tests(apk, scripts, isolated=False):
                 # The emulator's qemu crashes now and then as Android ends an app's process, in
                 # every GPU mode. Read-only AVDs lose the install on restart.
                 print(f'== {script.name} again: the emulator crashed', flush=True)
+                if isolated:
+                    adb('wait-for-disconnect', timeout=30)
                 emulator = device(isolated=isolated, tmp=tmp)
                 if not isolated:
                     adb('root')
