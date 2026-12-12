@@ -81,6 +81,11 @@ if [ -n "$pinned" ]; then
 fi
 "$CARGO_HOME/bin/cargo" +"$rust_version" build --release --locked \
   --target "$triple" --manifest-path "$crate/Cargo.toml"
-"$toolchain/bin/llvm-strip" --strip-unneeded -o "$out/liboganesson_sync.so" \
+"$toolchain/bin/llvm-strip" --strip-unneeded -o "$out/liboganesson_sync.so.new" \
   "$CARGO_TARGET_DIR/$triple/release/liboganesson_sync.so"
-echo "built $out/liboganesson_sync.so"
+lib=$out/liboganesson_sync.so
+if cmp -s "$lib.new" "$lib"; then
+  rm "$lib.new"
+else
+  mv "$lib.new" "$lib"
+fi

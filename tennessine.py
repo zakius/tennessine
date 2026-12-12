@@ -284,7 +284,9 @@ def build_image(build_dir):
 PREP_INPUTS = ('helium/chromium', 'helium/chromium_version.txt', 'helium/deps.ini', 'helium/patches', 'helium/utils',
                'helium/domain_regex.list', 'helium/domain_substitution.list', 'patches',
                'dubna/patches', 'dubna/l10n', 'dubna/tools/translate.py', 'res', 'post-sync.sh',
-               '.gclient', 'tennessine.py', 'tools')
+               '.gclient', 'tennessine.py', 'tools/container-build.sh', 'tools/keep_mtimes.py',
+               'tools/name_substitution.py', 'tools/domain_substitution.py',
+               'tools/domain_substitution_android.list')
 SOURCES = ('dubna/src', 'src')
 
 

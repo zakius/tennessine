@@ -26,7 +26,6 @@ from pathlib import Path
 from extensions_test import (COMMAND_LINE, developer_mode, extension_key, extensions_page,
                              restart, write_extension)
 from screenshots import PACKAGE, adb, shell
-from xpi_install_test import wait_for
 
 EXTENSIONS = '/data/local/tmp/toolbar-extensions-test'
 COUNT = 5
