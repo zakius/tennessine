@@ -568,7 +568,13 @@ def test(apk, parallel=False):
     cache = Path.home() / '.cache'
     cache.mkdir(exist_ok=True)
     with (cache / 'tennessine-tests.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print('Waiting up to five minutes for the tennessine AVD', flush=True)
+            fd = lock.fileno()
+            if subprocess.run(['flock', '-w', '300', str(fd)], pass_fds=(fd,)).returncode:
+                sys.exit('Another test session still holds the tennessine AVD')
         return test_suites(apk, parallel)
 
 
