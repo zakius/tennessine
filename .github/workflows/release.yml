@@ -34,13 +34,6 @@ jobs:
           git merge -q --ff-only origin/main
           git submodule update --init -q
           echo "RELEASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-      - name: Check release tooling
-        run: |
-          cd "$MAIN"
-          export TMPDIR="$RUNNER_TEMP"
-          python3 -m unittest discover -s dubna/tools -p test_release_receipt.py
-          python3 -m unittest discover -s dubna/tools -p test_candidate.py
-          python3 -m unittest discover -s tools -p test_parallel.py
       # A build killed with its runner (a restart of the runner service) leaves its stopped
       # container, whose name then stops every later build. Under the lock no other build runs,
       # so a container of that name is such a leftover. The emulator can't run the arm64 APK, so
@@ -57,6 +50,10 @@ jobs:
           else
             (
               flock 9
+              export TMPDIR="$RUNNER_TEMP"
+              python3 -m unittest discover -s dubna/tools -p test_release_receipt.py
+              python3 -m unittest discover -s dubna/tools -p test_candidate.py
+              python3 -m unittest discover -s tools -p test_parallel.py
               docker rm -f tennessine-build >/dev/null 2>&1 || true
               ./tennessine.py build x64
               ./tennessine.py test --parallel
