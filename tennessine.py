@@ -490,7 +490,7 @@ def publish(apk):
         if digest(apks[0]) not in have:
             # The versionCode comes from the commit, so a rebuild of a published commit has its
             # code: it takes the old APK's place, as fdroid wants one APK per code.
-            if not apk:
+            if not apk or apks[0].resolve() == (ROOT / 'work/release-arm64.apk').resolve():
                 for same in (FDROID / 'repo').glob(f'*_{version_code()}.apk'):
                     same.unlink()
             shutil.copy2(apks[0], FDROID / 'repo' / apks[0].name)

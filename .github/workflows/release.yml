@@ -40,20 +40,35 @@ jobs:
       # the tests take the commit's x86_64 build. That build and the tests come first, so a failed
       # test stops the release before the arm64 build starts.
       - name: Emulator tests, then the arm64 build
-        run: cd "$MAIN" && flock "$BUILDS_LOCK" sh -c 'docker rm -f tennessine-build >/dev/null 2>&1; ./tennessine.py build x64 && ./tennessine.py test --parallel && ./tennessine.py build --release'
+        run: |
+          cd "$MAIN"
+          version="$(cat helium/chromium_version.txt)"
+          asset=work/release-arm64.apk
+          # Snapshot under the build lock. Other checkouts share out/release.
+          if python3 dubna/tools/release_receipt.py check android "$asset"; then
+            echo "Reusing verified APK from this run"
+          else
+            (
+              flock 9
+              docker rm -f tennessine-build >/dev/null 2>&1 || true
+              ./tennessine.py build x64
+              ./tennessine.py test --parallel
+              ./tennessine.py build --release
+              cp --reflink=auto "work/build/tennessine/chromium/src/out/release/$version-arm64-v8a.apk" "$asset.new"
+              mv "$asset.new" "$asset"
+              python3 dubna/tools/release_receipt.py save android "$asset"
+            ) 9>"$BUILDS_LOCK"
+          fi
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "$MAIN"
-          apk="$(ls work/build/tennessine/chromium/src/out/release/*-arm64-v8a.apk)"
-          version="$(basename "$apk" -arm64-v8a.apk)"
+          version="$(cat helium/chromium_version.txt)"
           code="$(./tennessine.py version-code)"
           tag="v$version-$code"
-          # The runner's temp directory is on disk: /tmp is a tmpfs with a per-user quota that
-          # other work fills, and the APK is about 200 MB.
           asset="$(mktemp -d -p "$RUNNER_TEMP")/tennessine-$version-$code-arm64.apk"
-          cp "$apk" "$asset"
+          cp --reflink=auto work/release-arm64.apk "$asset"
           notes="$(mktemp -p "$RUNNER_TEMP")"
           dubna/tools/release_notes.py . --skip docs/ '*.md' .github/ > "$notes"
           if gh release view "$tag" >/dev/null 2>&1; then
@@ -66,4 +81,4 @@ jobs:
       - name: Publish to the F-Droid repository
         env:
           GH_TOKEN: ${{ github.token }}
-        run: cd "$MAIN" && ./tennessine.py publish
+        run: cd "$MAIN" && ./tennessine.py publish work/release-arm64.apk
