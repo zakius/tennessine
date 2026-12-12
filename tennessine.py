@@ -50,6 +50,7 @@ Vanadium or Titanium code is left.
 uBlock Origin (GPL-3.0, Helium's build, pinned in helium/deps.ini) is built in as a component,
 as Helium builds it in; apply unpacks it into third_party/ublock.
 """
+import fcntl
 import configparser, hashlib, json, os, re, shutil, subprocess, sys, tempfile, urllib.request
 import zipfile
 from pathlib import Path
@@ -562,6 +563,16 @@ def test_group(apk, scripts, port):
 
 
 def test(apk, parallel=False):
+    # A writable local test and the two read-only instances use the same AVD.
+    # Take this once for the whole run, across all worktrees.
+    cache = Path.home() / '.cache'
+    cache.mkdir(exist_ok=True)
+    with (cache / 'tennessine-tests.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return test_suites(apk, parallel)
+
+
+def test_suites(apk, parallel):
     scripts = sorted((ROOT / 'tools').glob('*_test.py'))
     if not parallel:
         return run_tests(apk, scripts)
