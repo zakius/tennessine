@@ -163,19 +163,29 @@ def gpu():
     return 'host' if x_server and any(Path('/dev/dri').glob('renderD*')) else 'swiftshader_indirect'
 
 
-def device():
+def device(isolated=False):
     """Starts the emulator unless its device is attached; returns its process or None.
     With other emulators attached, ANDROID_SERIAL (emulator-<port>) names this one."""
     serial = os.environ['ANDROID_SERIAL']
-    if f'{serial}\tdevice'.encode() in adb('devices'):
+    devices = adb('devices')
+    if isolated and any(row.startswith(f'{serial}\t'.encode()) for row in devices.splitlines()):
+        sys.exit(f'{serial} is already in use')
+    if f'{serial}\tdevice'.encode() in devices:
         return None
     command = [str(SDK / 'emulator/emulator'), '-avd', 'tennessine', '-no-window', '-no-audio',
                '-no-boot-anim', '-gpu', gpu(), '-no-snapshot-save']
+    if isolated:
+        command += ['-read-only', '-no-snapshot-load']
     if serial.startswith('emulator-'):
         command += ['-port', serial.removeprefix('emulator-')]
     emulator = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    wait(lambda: subprocess.run([ADB, 'shell', 'getprop', 'sys.boot_completed'],
-                                capture_output=True).stdout.strip() == b'1', 300, 'the emulator')
+    try:
+        wait(lambda: subprocess.run([ADB, 'shell', 'getprop', 'sys.boot_completed'],
+                                    capture_output=True).stdout.strip() == b'1', 300, 'the emulator')
+    except BaseException:
+        emulator.terminate()
+        emulator.wait(timeout=60)
+        raise
     return emulator
 
 
@@ -237,7 +247,7 @@ def capture(out):
 
 def set_up(apk):
     adb('root')
-    wait(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
+    adb('wait-for-device', timeout=30)
     # A fresh install: an older one may be signed with another key.
     subprocess.run([ADB, 'uninstall', PACKAGE], capture_output=True)
     adb('install', str(apk))

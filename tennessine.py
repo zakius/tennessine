@@ -36,11 +36,11 @@ publish [APK]        puts the APK (default: the local build's arm64 one) in the 
                      repository, https://packages.zakius.xyz/fdroid/repo, whose downloads
                      come from the GitHub releases: the APK's must have it already. Then
                      purges the index from Cloudflare's cache (CLOUDFLARE_TOKEN_FILE).
-test [APK]           the emulator tests, tools/*_test.py, one after another on the emulator
+test [APK]           the emulator tests, tools/*_test.py, on the emulator
                      (AVD tennessine, started when no device is attached and stopped again)
                      with APK installed first, default the local build's x86_64 APK (build
                      x64): the emulator's ARM translation crashes arm64 Chromium. Exits 1
-                     when any test fails.
+                     when any test fails. With --parallel, run traffic on its own emulator.
 version-code         prints the versionCode a build of the checkout's commit has.
 
 LICENSING: GPL-3.0 (LICENSE). Chromium (BSD) with Helium's core patches (GPL-3.0; the
@@ -552,14 +552,36 @@ def purge_cloudflare(host):
     run('ssh', host, 'python3', '-', env('CLOUDFLARE_TOKEN_FILE'), zone, *urls, input=PURGE_SCRIPT, text=True)
 
 
-def test(apk):
+def test_group(apk, scripts, port):
+    # Each process imports screenshots with its own device and host forwarding port.
+    os.environ['ANDROID_SERIAL'] = f'emulator-{port}'
+    os.environ['DEVTOOLS_PORT'] = str(port + 4000)
+    sys.exit(run_tests(apk, scripts, isolated=True))
+
+
+def test(apk, parallel=False):
+    scripts = sorted((ROOT / 'tools').glob('*_test.py'))
+    if not parallel:
+        return run_tests(apk, scripts)
+    from multiprocessing import Process
+    traffic = ROOT / 'tools/traffic_test.py'
+    scripts.remove(traffic)
+    groups = [Process(target=test_group, args=(apk, group, port))
+              for group, port in (([traffic], 5576), (scripts, 5578))]
+    for group in groups:
+        group.start()
+    for group in groups:
+        group.join()
+    return int(any(group.exitcode != 0 for group in groups))
+
+
+def run_tests(apk, scripts, isolated=False):
     sys.path.insert(0, str(ROOT / 'tools'))
     from screenshots import DATA, PACKAGE, adb, device, finish_setup, shell, stop_device
     out = ROOT / 'work/build/tennessine/chromium/src/out/release'
     apks = [Path(apk)] if apk else sorted(out.glob('*-x86_64.apk'))
     if len(apks) != 1 or not apks[0].is_file():
         sys.exit(f'tennessine: expected one APK, found {[str(a) for a in apks]}; build x64 makes it')
-    emulator = device()
     failed = []
     # The tests' temporary files (one copies the 213 MB APK) go under work/, on disk: the host's
     # /tmp is a tmpfs with a per-user quota that other work fills. One folder per run, as
@@ -567,7 +589,8 @@ def test(apk):
     (ROOT / 'work').mkdir(exist_ok=True)
     tmp = tempfile.mkdtemp(prefix='test-tmp-', dir=ROOT / 'work')
     tests_env = {**os.environ, 'TMPDIR': tmp}
-    try:
+
+    def install():
         adb('install', '-r', str(apks[0]))
         # Without it, the browser asks for it in a sheet over the page as it starts, which
         # hides the menu and the views the tests tap (as ublock_test.py grants it). Android
@@ -579,33 +602,32 @@ def test(apk):
         # adbd restarts as root; wait-for-device waits for this device, not any other.
         adb('wait-for-device', timeout=60)
         shell(f'am force-stop {PACKAGE}')
-        # An emulator crash (or an earlier abrupt kill) can leave Preferences
-        # truncated to zero bytes on ext4 replay; drop it so tests don't read
-        # empty JSON.
+        # A killed emulator can leave Preferences empty after filesystem recovery.
         prefs = f'{DATA}/app_chrome/Default/Preferences'
         shell(f"if [ -e '{prefs}' ] && [ ! -s '{prefs}' ]; then rm -f '{prefs}'; fi")
         finish_setup()
-        for script in sorted((ROOT / 'tools').glob('*_test.py')):
+
+    emulator = None
+    try:
+        emulator = device(isolated=isolated)
+        install()
+        for script in scripts:
             print(f'== {script.name}', flush=True)
             code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
             if code and emulator and emulator.poll() is not None:
                 # The emulator's qemu crashes now and then as Android ends an app's process, in
-                # every GPU mode (gfxstream freeing the process's GL state): start it again and
-                # run the test once more. The installed app stays.
+                # every GPU mode. Read-only AVDs lose the install on restart.
                 print(f'== {script.name} again: the emulator crashed', flush=True)
-                emulator = device()
-                adb('root')
-                adb('wait-for-device', timeout=60)
-                # A test that saved the profile to put it back at its end (hardening, setup,
-                # traffic, ublock) couldn't, and refuses to start while its copy is there: put
-                # the profile back, as its message says.
-                for backup in shell('ls /data/local/tmp/*-profile.tar 2>/dev/null || true').split():
-                    shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete; '
-                          f'tar -C {DATA} -xpf {backup}; chcon -R "$(stat -c %C {DATA})" {DATA}; '
-                          f'rm {backup}')
-                shell(f"am force-stop {PACKAGE}; "
-                      f"if [ -e '{prefs}' ] && [ ! -s '{prefs}' ]; then rm -f '{prefs}'; fi")
-                finish_setup()
+                emulator = device(isolated=isolated)
+                if not isolated:
+                    adb('root')
+                    adb('wait-for-device', timeout=60)
+                    # Restore the profile saved by the interrupted script.
+                    for backup in shell('ls /data/local/tmp/*-profile.tar 2>/dev/null || true').split():
+                        shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete; '
+                              f'tar -C {DATA} -xpf {backup}; chcon -R "$(stat -c %C {DATA})" {DATA}; '
+                              f'rm {backup}')
+                install()
                 code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
             if code:
                 failed.append(script.name)
@@ -635,8 +657,12 @@ def main():
         return build(args[0] if args else '', release)
     if command == 'publish' and len(args) <= 1:
         return publish(args[0] if args else None)
-    if command == 'test' and len(args) <= 1:
-        return test(args[0] if args else None)
+    if command == 'test':
+        parallel = '--parallel' in args
+        if parallel:
+            args.remove('--parallel')
+        if len(args) <= 1:
+            return test(args[0] if args else None, parallel)
     if command == 'version-code' and not args:
         print(version_code())
         return 0
