@@ -137,9 +137,9 @@ pinned_pgo_profile() {
 cd chromium/src
 OUT=out/Default ABI=arm64-v8a LIB=tennessine/sync_lib CPU=arm64
 [ "$MODE" = x64 ] && OUT=out/x64 ABI=x86_64 LIB=tennessine/sync_lib/x64 CPU=x64
-mkdir -p $OUT out/tmp out/release
+mkdir -p $OUT out/release
 # Every older APK of this ABI too: publish takes the one arm64 APK in out/release.
-rm -f out/tmp/$VERSION-$ABI.apk out/release/*-$ABI.apk*
+rm -f out/release/*-$ABI.apk*
 # args.gn changes only when its content does: a new time alone makes gn and parts of the build
 # run again.
 # args.gn's last line lacks its newline.
@@ -155,11 +155,12 @@ step "our files"
 build_ours $OUT
 step "the APK"
 autoninja ${JOBS:+-j $JOBS} -C $OUT chrome_public_apk
-mv $(find $OUT/apks -name 'Chrome*.apk') out/tmp/$VERSION-$ABI.apk
+# Leave the declared output in place so Siso can reuse it on an unchanged build.
+apk=$OUT/apks/ChromePublic.apk
 # A GN argument nothing reads is only a warning: Chromium 159 dropped android_override_version_code,
 # and the APKs had Chromium's code, lower than earlier releases' (patches/tennessine/version-code.patch).
 aapt2=$(find third_party/android_sdk/public/build-tools -name aapt2 | sort | tail -n 1)
-code=$($aapt2 dump badging out/tmp/$VERSION-$ABI.apk |
+code=$($aapt2 dump badging "$apk" |
   sed -n "s/^package: .* versionCode='\([0-9]*\)'.*/\1/p")
 if [ "$code" != "$VERSION_CODE" ]; then
   echo "container-build.sh: the APK's versionCode is $code, not $VERSION_CODE" >&2
@@ -167,5 +168,5 @@ if [ "$code" != "$VERSION_CODE" ]; then
 fi
 export PATH=$PWD/third_party/jdk/current/bin/:$PATH ANDROID_HOME=$PWD/third_party/android_sdk/public
 step "repack and sign"
-sign_apk out/tmp/$VERSION-$ABI.apk out/release/$VERSION-$ABI.apk ${RELEASE:+11}
+sign_apk "$apk" out/release/$VERSION-$ABI.apk ${RELEASE:+11}
 step "done"

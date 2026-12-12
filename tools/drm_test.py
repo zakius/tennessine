@@ -76,8 +76,7 @@ def run(origin, other_origin, failures):
     page.close()
 
     page = ask(other_origin, ON_REQUEST)
-    check('On request: prompt', bool(wait_for(lambda: shows_text(PROMPT), 30, 'the prompt')),
-          True, failures)
+    wait_for(lambda: shows_text(PROMPT), 30, 'the protected content prompt')
     check('On request: no answer yet', answer(page), None, failures)
     wait_for(lambda: tap_text('Allow'), 30, 'Allow')
     check('On request: Allow gives Widevine', wait_for(lambda: answer(page), 30, 'the answer'),
@@ -92,7 +91,7 @@ def main():
     if args.apk:
         adb('install', '-r', args.apk)
     adb('root')
-    wait_for(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
+    adb('wait-for-device', timeout=30)
     shell(f'am force-stop {PACKAGE}')
     # A browser never started has neither file yet.
     for name, path in FILES.items():

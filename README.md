@@ -93,7 +93,7 @@ An update must never need the user to clear the app's data. Before a release tha
 
 ## Releasing
 
-A merge to main only merges. To release, push a tag whose name starts with `release-` on a commit of main (dubna's [Releases](https://github.com/zakius/dubna#releases) has the command), or start `.github/workflows/release.yml` by hand. The workflow releases main's tip: it builds the x86_64 APK and runs `./tennessine.py test` on it, then builds the arm64 APK of the same commit, publishes and posts a [GitHub release](https://github.com/zakius/tennessine/releases) with the APK and notes from the commits, on the build machine's runner.
+A merge to main only merges. To release, push a tag whose name starts with `release-` on a commit of main (dubna's [Releases](https://github.com/zakius/dubna#releases) has the command), or start `.github/workflows/release.yml` by hand. The workflow releases main's tip: it builds the x86_64 APK and runs `./tennessine.py test --parallel` on it (traffic on emulator-5576, the other suites on emulator-5578, each with a disposable copy of the tennessine AVD), then builds the arm64 APK of the same commit, publishes and posts a [GitHub release](https://github.com/zakius/tennessine/releases) with the APK and notes from the commits, on the build machine's runner.
 
 `./tennessine.py publish` publishes the APK in the F-Droid repository listed under [Install](#install). The repository's index signing key is in `~/.local/share/tennessine-fdroid`.
 

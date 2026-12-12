@@ -307,7 +307,7 @@ def main():
     if args.apk:
         adb('install', '-r', args.apk)
     adb('root')
-    wait_for(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
+    adb('wait-for-device', timeout=30)
     failures = 0
     global INSTALLED_APK
     with tempfile.TemporaryDirectory() as tmp:

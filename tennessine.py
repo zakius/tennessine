@@ -8,7 +8,7 @@ apply [--stop]       prepares the Chromium tree in the current directory:
                         patches come from their submodules.
                      3. dubna's Polish translations of its strings.
                      --stop stops at the first failure, for refresh.
-check [WORKDIR] [--stop]
+check [WORKDIR] [--stop] [--chromium-version BETA]
                      apply on a Chromium checkout at Helium's version, zero fuzz. The
                      checkout (default work/chromium/src) is shallow, one tag per version,
                      and reused; fix a failed patch in place there and refresh it.
@@ -36,11 +36,11 @@ publish [APK]        puts the APK (default: the local build's arm64 one) in the 
                      repository, https://packages.zakius.xyz/fdroid/repo, whose downloads
                      come from the GitHub releases: the APK's must have it already. Then
                      purges the index from Cloudflare's cache (CLOUDFLARE_TOKEN_FILE).
-test [APK]           the emulator tests, tools/*_test.py, one after another on the emulator
+test [APK]           the emulator tests, tools/*_test.py, on the emulator
                      (AVD tennessine, started when no device is attached and stopped again)
                      with APK installed first, default the local build's x86_64 APK (build
                      x64): the emulator's ARM translation crashes arm64 Chromium. Exits 1
-                     when any test fails.
+                     when any test fails. With --parallel, run traffic on its own emulator.
 version-code         prints the versionCode a build of the checkout's commit has.
 
 LICENSING: GPL-3.0 (LICENSE). Chromium (BSD) with Helium's core patches (GPL-3.0; the
@@ -50,6 +50,7 @@ Vanadium or Titanium code is left.
 uBlock Origin (GPL-3.0, Helium's build, pinned in helium/deps.ini) is built in as a component,
 as Helium builds it in; apply unpacks it into third_party/ublock.
 """
+import fcntl
 import configparser, hashlib, json, os, re, shutil, subprocess, sys, tempfile, urllib.request
 import zipfile
 from pathlib import Path
@@ -144,8 +145,8 @@ def apply(stop=False):
     return 1 if failed else 0
 
 
-def check(workdir, stop):
-    version = chromium_version()
+def check(workdir, stop, beta=None):
+    version = beta or chromium_version()
     src = Path(workdir or ROOT / 'work/chromium') / 'src'
     src.mkdir(parents=True, exist_ok=True)
     git = lambda *args, **kw: subprocess.run(['git', '-C', str(src), *args], **kw)
@@ -180,7 +181,7 @@ def check(workdir, stop):
     os.chdir(src)
     code = apply(stop)
     milestone = (ROOT / 'dubna/milestone.txt').read_text().strip()
-    if version.split('.')[0] != milestone:
+    if not beta and version.split('.')[0] != milestone:
         print(f'WARN  Chromium {version} is not on milestone {milestone} of dubna/milestone.txt; '
               'only an exploit in the wild allows that')
     return code
@@ -284,7 +285,9 @@ def build_image(build_dir):
 PREP_INPUTS = ('helium/chromium', 'helium/chromium_version.txt', 'helium/deps.ini', 'helium/patches', 'helium/utils',
                'helium/domain_regex.list', 'helium/domain_substitution.list', 'patches',
                'dubna/patches', 'dubna/l10n', 'dubna/tools/translate.py', 'res', 'post-sync.sh',
-               '.gclient', 'tennessine.py', 'tools')
+               '.gclient', 'tennessine.py', 'tools/container-build.sh', 'tools/keep_mtimes.py',
+               'tools/name_substitution.py', 'tools/domain_substitution.py',
+               'tools/domain_substitution_android.list')
 SOURCES = ('dubna/src', 'src')
 
 
@@ -488,7 +491,7 @@ def publish(apk):
         if digest(apks[0]) not in have:
             # The versionCode comes from the commit, so a rebuild of a published commit has its
             # code: it takes the old APK's place, as fdroid wants one APK per code.
-            if not apk:
+            if not apk or apks[0].resolve() == (ROOT / 'work/release-arm64.apk').resolve():
                 for same in (FDROID / 'repo').glob(f'*_{version_code()}.apk'):
                     same.unlink()
             shutil.copy2(apks[0], FDROID / 'repo' / apks[0].name)
@@ -552,22 +555,58 @@ def purge_cloudflare(host):
     run('ssh', host, 'python3', '-', env('CLOUDFLARE_TOKEN_FILE'), zone, *urls, input=PURGE_SCRIPT, text=True)
 
 
-def test(apk):
+def test_group(apk, scripts, port):
+    # Each process imports screenshots with its own device and host forwarding port.
+    os.environ['ANDROID_SERIAL'] = f'emulator-{port}'
+    os.environ['DEVTOOLS_PORT'] = str(port + 4000)
+    sys.exit(run_tests(apk, scripts, isolated=True))
+
+
+def test(apk, parallel=False):
+    # A writable local test and the two read-only instances use the same AVD.
+    # Take this once for the whole run, across all worktrees.
+    cache = Path.home() / '.cache'
+    cache.mkdir(exist_ok=True)
+    with (cache / 'tennessine-tests.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print('Waiting up to five minutes for the tennessine AVD', flush=True)
+            fd = lock.fileno()
+            if subprocess.run(['flock', '-w', '300', str(fd)], pass_fds=(fd,)).returncode:
+                sys.exit('Another test session still holds the tennessine AVD')
+        return test_suites(apk, parallel)
+
+
+def test_suites(apk, parallel):
+    scripts = sorted((ROOT / 'tools').glob('*_test.py'))
+    if not parallel:
+        return run_tests(apk, scripts)
+    from multiprocessing import Process
+    traffic = ROOT / 'tools/traffic_test.py'
+    scripts.remove(traffic)
+    groups = [Process(target=test_group, args=(apk, group, port))
+              for group, port in (([traffic], 5576), (scripts, 5578))]
+    for group in groups:
+        group.start()
+    for group in groups:
+        group.join()
+    return int(any(group.exitcode != 0 for group in groups))
+
+
+def run_tests(apk, scripts, isolated=False):
     sys.path.insert(0, str(ROOT / 'tools'))
     from screenshots import DATA, PACKAGE, adb, device, finish_setup, shell, stop_device
     out = ROOT / 'work/build/tennessine/chromium/src/out/release'
     apks = [Path(apk)] if apk else sorted(out.glob('*-x86_64.apk'))
     if len(apks) != 1 or not apks[0].is_file():
         sys.exit(f'tennessine: expected one APK, found {[str(a) for a in apks]}; build x64 makes it')
-    emulator = device()
     failed = []
-    # The tests' temporary files (one copies the 213 MB APK) go under work/, on disk: the host's
-    # /tmp is a tmpfs with a per-user quota that other work fills. One folder per run, as
-    # sessions share work/.
-    (ROOT / 'work').mkdir(exist_ok=True)
-    tmp = tempfile.mkdtemp(prefix='test-tmp-', dir=ROOT / 'work')
+    # Short, disk-backed paths for emulator sockets, overlays and test APKs.
+    tmp = tempfile.mkdtemp(prefix='tn-', dir=Path.home() / '.cache')
     tests_env = {**os.environ, 'TMPDIR': tmp}
-    try:
+
+    def install():
         adb('install', '-r', str(apks[0]))
         # Without it, the browser asks for it in a sheet over the page as it starts, which
         # hides the menu and the views the tests tap (as ublock_test.py grants it). Android
@@ -579,39 +618,42 @@ def test(apk):
         # adbd restarts as root; wait-for-device waits for this device, not any other.
         adb('wait-for-device', timeout=60)
         shell(f'am force-stop {PACKAGE}')
-        # An emulator crash (or an earlier abrupt kill) can leave Preferences
-        # truncated to zero bytes on ext4 replay; drop it so tests don't read
-        # empty JSON.
+        # A killed emulator can leave Preferences empty after filesystem recovery.
         prefs = f'{DATA}/app_chrome/Default/Preferences'
         shell(f"if [ -e '{prefs}' ] && [ ! -s '{prefs}' ]; then rm -f '{prefs}'; fi")
         finish_setup()
-        for script in sorted((ROOT / 'tools').glob('*_test.py')):
+
+    emulator = None
+    try:
+        emulator = device(isolated=isolated, tmp=tmp)
+        install()
+        for script in scripts:
             print(f'== {script.name}', flush=True)
             code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
             if code and emulator and emulator.poll() is not None:
                 # The emulator's qemu crashes now and then as Android ends an app's process, in
-                # every GPU mode (gfxstream freeing the process's GL state): start it again and
-                # run the test once more. The installed app stays.
+                # every GPU mode. Read-only AVDs lose the install on restart.
                 print(f'== {script.name} again: the emulator crashed', flush=True)
-                emulator = device()
-                adb('root')
-                adb('wait-for-device', timeout=60)
-                # A test that saved the profile to put it back at its end (hardening, setup,
-                # traffic, ublock) couldn't, and refuses to start while its copy is there: put
-                # the profile back, as its message says.
-                for backup in shell('ls /data/local/tmp/*-profile.tar 2>/dev/null || true').split():
-                    shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete; '
-                          f'tar -C {DATA} -xpf {backup}; chcon -R "$(stat -c %C {DATA})" {DATA}; '
-                          f'rm {backup}')
-                shell(f"am force-stop {PACKAGE}; "
-                      f"if [ -e '{prefs}' ] && [ ! -s '{prefs}' ]; then rm -f '{prefs}'; fi")
-                finish_setup()
+                if isolated:
+                    adb('wait-for-disconnect', timeout=30)
+                emulator = device(isolated=isolated, tmp=tmp)
+                if not isolated:
+                    adb('root')
+                    adb('wait-for-device', timeout=60)
+                    # Restore the profile saved by the interrupted script.
+                    for backup in shell('ls /data/local/tmp/*-profile.tar 2>/dev/null || true').split():
+                        shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete; '
+                              f'tar -C {DATA} -xpf {backup}; chcon -R "$(stat -c %C {DATA})" {DATA}; '
+                              f'rm {backup}')
+                install()
                 code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
             if code:
                 failed.append(script.name)
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-        stop_device(emulator)
+        try:
+            stop_device(emulator)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
     print(f'failed: {", ".join(failed)}' if failed else 'all passed')
     return 1 if failed else 0
 
@@ -623,8 +665,15 @@ def main():
     args = [a for a in args if a != '--stop']
     if command == 'apply' and not args:
         return apply(stop)
-    if command == 'check' and len(args) <= 1:
-        return check(args[0] if args else None, stop)
+    if command == 'check':
+        beta = None
+        if args[:1] == ['--chromium-version']:
+            if len(args) < 2 or not re.fullmatch(r'\d+\.\d+\.\d+\.\d+', args[1]):
+                sys.exit('Expected a Chromium version after --chromium-version')
+            beta = args[1]
+            args = args[2:]
+        if len(args) <= 1:
+            return check(args[0] if args else None, stop, beta)
     if command == 'refresh' and args:
         return refresh(args[0], args[1:])
     if command == 'upstream' and not args:
@@ -635,8 +684,12 @@ def main():
         return build(args[0] if args else '', release)
     if command == 'publish' and len(args) <= 1:
         return publish(args[0] if args else None)
-    if command == 'test' and len(args) <= 1:
-        return test(args[0] if args else None)
+    if command == 'test':
+        parallel = '--parallel' in args
+        if parallel:
+            args.remove('--parallel')
+        if len(args) <= 1:
+            return test(args[0] if args else None, parallel)
     if command == 'version-code' and not args:
         print(version_code())
         return 0

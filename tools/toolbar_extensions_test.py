@@ -26,7 +26,6 @@ from pathlib import Path
 from extensions_test import (COMMAND_LINE, developer_mode, extension_key, extensions_page,
                              restart, write_extension)
 from screenshots import PACKAGE, adb, shell
-from xpi_install_test import wait_for
 
 EXTENSIONS = '/data/local/tmp/toolbar-extensions-test'
 COUNT = 5
@@ -87,7 +86,7 @@ def main():
     parser.add_argument('apk', nargs='?')
     args = parser.parse_args()
     adb('root')
-    wait_for(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
+    adb('wait-for-device', timeout=30)
     if args.apk:
         adb('install', '-r', args.apk)
     rotation = shell('settings get system accelerometer_rotation').strip()

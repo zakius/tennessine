@@ -172,7 +172,7 @@ def built_in(failures):
     print('built in', flush=True)
     wipe()
     start()
-    check(failures, 'uBO runs on a fresh profile', bool(wait_for(runs, 60, 'uBO')))
+    wait_for(runs, 60, 'uBO runs on a fresh profile')
     entries = listed()
     check(failures, 'chrome://extensions lists it once', len(entries) == 1)
     check(failures, 'built in', located(COMPONENT))
@@ -188,7 +188,7 @@ def built_in(failures):
     check(failures, 'turned off, it stays off after a restart',
           not runs() and listed()[0]['state'] == 'DISABLED')
     evaluate(extensions_page(), f"chrome.management.setEnabled('{UBLOCK}', true)")
-    check(failures, 'turned on again, it runs', bool(wait_for(runs, 30, 'uBO')))
+    wait_for(runs, 30, 'turned on again, it runs')
 
 
 def renamed_prefs(failures):
@@ -237,7 +237,7 @@ def migrated(failures, old_apk, new_apk):
     downloaded(old_apk)
     evaluate(background(UBLOCK), f'chrome.storage.local.set({json.dumps(MARKER)})')
     update(new_apk)
-    check(failures, 'uBO runs', bool(wait_for(runs, 60, 'uBO')))
+    wait_for(runs, 60, 'uBO runs')
     check(failures, 'built in', located(COMPONENT))
     check(failures, 'chrome://extensions lists it once', len(listed()) == 1)
     stored = evaluate(background(UBLOCK), f'chrome.storage.local.get({json.dumps(list(MARKER))})')
@@ -273,7 +273,7 @@ def main():
     if len(args.apks) not in (0, 2):
         parser.error('give both OLD_APK and NEW_APK, or neither')
     adb('root')
-    wait_for(lambda: b'\tdevice' in adb('devices'), 30, 'adb as root')
+    adb('wait-for-device', timeout=30)
     if shell(f'ls {BACKUP} 2>/dev/null || true').strip():
         sys.exit(f'{BACKUP}: an earlier run stopped before putting the profile back; see'
                  ' traffic_test.py for how to restore it.')

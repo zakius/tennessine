@@ -1,0 +1,57 @@
+"""Exercise both worker processes with stand-in scripts and no Android device."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+class ParallelTest(unittest.TestCase):
+    def test_isolation_failure_and_crash_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tools = root / 'tools'
+            tools.mkdir()
+            shutil.copy(Path(__file__).resolve().parents[1] / 'tennessine.py', root)
+            (root / 'dummy.apk').touch()
+            (tools / 'screenshots.py').write_text("""
+from pathlib import Path
+import os
+DATA = PACKAGE = 'dummy'
+def adb(command, *args, **kwargs):
+    if command == 'wait-for-disconnect':
+        Path('detached').touch()
+    if command == 'install':
+        Path(os.environ['ANDROID_SERIAL']).open('a').write('installed\\n')
+def shell(cmd): return '33'
+def device(isolated, tmp):
+    assert isolated and Path(tmp).is_dir()
+    if Path('crashed').exists() and os.environ['ANDROID_SERIAL'] == 'emulator-5576':
+        assert Path('detached').exists()
+    return type('Emulator', (), {'poll': lambda self: 1 if Path('crashed').exists() else None})()
+def finish_setup(): pass
+def stop_device(emulator): pass
+""")
+            for script in ('traffic_test.py', 'other_test.py'):
+                (tools / script).write_text("""
+from pathlib import Path
+import os, sys
+name = Path(__file__).name
+Path(name).write_text(os.environ['ANDROID_SERIAL'] + ' ' + os.environ['DEVTOOLS_PORT'])
+if os.environ['FAIL'] == 'crash' and name == 'traffic_test.py' and not Path('crashed').exists():
+    Path('crashed').touch()
+    sys.exit(1)
+sys.exit(int(os.environ['FAIL'] == name))
+""")
+            for fail in ('', 'traffic_test.py', 'other_test.py', 'crash'):
+                with self.subTest(fail=fail):
+                    result = subprocess.run([sys.executable, 'tennessine.py', 'test', '--parallel', 'dummy.apk'],
+                                            cwd=root, env={**os.environ, 'HOME': tmp, 'FAIL': fail},
+                                            text=True, capture_output=True, timeout=30)
+                    self.assertEqual(result.returncode, int(fail.endswith('.py')), result.stderr)
+                    self.assertEqual((root / 'traffic_test.py').read_text(), 'emulator-5576 9576')
+                    self.assertEqual((root / 'other_test.py').read_text(), 'emulator-5578 9578')
+            self.assertEqual((root / 'emulator-5576').read_text().count('installed'), 5)
+            self.assertEqual((root / 'emulator-5578').read_text().count('installed'), 4)
