@@ -8,7 +8,7 @@ apply [--stop]       prepares the Chromium tree in the current directory:
                         patches come from their submodules.
                      3. dubna's Polish translations of its strings.
                      --stop stops at the first failure, for refresh.
-check [WORKDIR] [--stop]
+check [WORKDIR] [--stop] [--chromium-version BETA]
                      apply on a Chromium checkout at Helium's version, zero fuzz. The
                      checkout (default work/chromium/src) is shallow, one tag per version,
                      and reused; fix a failed patch in place there and refresh it.
@@ -144,8 +144,8 @@ def apply(stop=False):
     return 1 if failed else 0
 
 
-def check(workdir, stop):
-    version = chromium_version()
+def check(workdir, stop, beta=None):
+    version = beta or chromium_version()
     src = Path(workdir or ROOT / 'work/chromium') / 'src'
     src.mkdir(parents=True, exist_ok=True)
     git = lambda *args, **kw: subprocess.run(['git', '-C', str(src), *args], **kw)
@@ -180,7 +180,7 @@ def check(workdir, stop):
     os.chdir(src)
     code = apply(stop)
     milestone = (ROOT / 'dubna/milestone.txt').read_text().strip()
-    if version.split('.')[0] != milestone:
+    if not beta and version.split('.')[0] != milestone:
         print(f'WARN  Chromium {version} is not on milestone {milestone} of dubna/milestone.txt; '
               'only an exploit in the wild allows that')
     return code
@@ -647,8 +647,15 @@ def main():
     args = [a for a in args if a != '--stop']
     if command == 'apply' and not args:
         return apply(stop)
-    if command == 'check' and len(args) <= 1:
-        return check(args[0] if args else None, stop)
+    if command == 'check':
+        beta = None
+        if args[:1] == ['--chromium-version']:
+            if len(args) < 2 or not re.fullmatch(r'\d+\.\d+\.\d+\.\d+', args[1]):
+                sys.exit('Expected a Chromium version after --chromium-version')
+            beta = args[1]
+            args = args[2:]
+        if len(args) <= 1:
+            return check(args[0] if args else None, stop, beta)
     if command == 'refresh' and args:
         return refresh(args[0], args[1:])
     if command == 'upstream' and not args:
