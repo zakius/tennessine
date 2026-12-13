@@ -65,6 +65,9 @@ helium/patches/helium/ui/ublock-show-in-settings.patch
 # Its filter lists as browser traffic routes them, and "Update uBlock Origin's filter lists", from dubna
 # (dubna/src/chrome/browser/ublock): it can be turned off, not removed, as in Helium.
 dubna/patches/ublock-lists.patch
+# uBO's network engine no longer loses filters when a write's allocation grows its filter data,
+# from dubna.
+dubna/patches/ublock-filter-data-writes.patch
 # chrome.storage.local writes with unlimitedStorage don't count all that is stored first (uBO's
 # first write at each start did, over its 70 MB), from dubna.
 dubna/patches/unlimited-storage-quota.patch
