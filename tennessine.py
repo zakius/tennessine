@@ -51,7 +51,7 @@ uBlock Origin (GPL-3.0, Helium's build, pinned in helium/deps.ini) is built in a
 as Helium builds it in; apply unpacks it into third_party/ublock.
 """
 import fcntl
-import configparser, hashlib, json, os, re, shutil, subprocess, sys, tempfile, urllib.request
+import configparser, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request
 import zipfile
 from pathlib import Path
 
@@ -635,7 +635,14 @@ def run_tests(apk, scripts, isolated=False):
                 # every GPU mode. Read-only AVDs lose the install on restart.
                 print(f'== {script.name} again: the emulator crashed', flush=True)
                 if isolated:
-                    adb('wait-for-disconnect', timeout=30)
+                    # adb's wait-for-disconnect can return while adb still lists the crashed
+                    # emulator, offline, and device() takes that row for another session's.
+                    serial = os.environ['ANDROID_SERIAL'].encode()
+                    deadline = time.monotonic() + 60
+                    while b'\n' + serial + b'\t' in adb('devices'):
+                        if time.monotonic() > deadline:
+                            sys.exit(f'{serial.decode()} stayed attached after its emulator crashed')
+                        time.sleep(1)
                 emulator = device(isolated=isolated, tmp=tmp)
                 if not isolated:
                     adb('root')

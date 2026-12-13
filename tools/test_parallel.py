@@ -21,8 +21,14 @@ from pathlib import Path
 import os
 DATA = PACKAGE = 'dummy'
 def adb(command, *args, **kwargs):
-    if command == 'wait-for-disconnect':
+    if command == 'devices' and Path('crashed').exists():
+        # After a crash adb lists the emulator, offline, for a while.
+        polls = Path('polls')
+        polls.write_text(polls.read_text() + '.' if polls.exists() else '.')
+        if polls.read_text() == '.':
+            return b'List of devices attached\\nemulator-5576\\toffline\\n'
         Path('detached').touch()
+        return b'List of devices attached\\n'
     if command == 'install':
         Path(os.environ['ANDROID_SERIAL']).open('a').write('installed\\n')
 def shell(cmd): return '33'
