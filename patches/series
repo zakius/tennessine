@@ -68,6 +68,8 @@ dubna/patches/ublock-lists.patch
 # chrome.storage.local writes with unlimitedStorage don't count all that is stored first (uBO's
 # first write at each start did, over its 70 MB), from dubna.
 dubna/patches/unlimited-storage-quota.patch
+# A subframe a content blocker blocked commits an empty page, not the error template, from dubna.
+dubna/patches/blocked-subframe-empty.patch
 
 # Our strings in their own .grd, from dubna; src/chrome/app/oganesson_strings.grdp lists its parts.
 dubna/patches/own-strings.patch
