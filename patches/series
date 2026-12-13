@@ -65,6 +65,9 @@ helium/patches/helium/ui/ublock-show-in-settings.patch
 # Its filter lists as browser traffic routes them, and "Update uBlock Origin's filter lists", from dubna
 # (dubna/src/chrome/browser/ublock): it can be turned off, not removed, as in Helium.
 dubna/patches/ublock-lists.patch
+# chrome.storage.local writes with unlimitedStorage don't count all that is stored first (uBO's
+# first write at each start did, over its 70 MB), from dubna.
+dubna/patches/unlimited-storage-quota.patch
 
 # Our strings in their own .grd, from dubna; src/chrome/app/oganesson_strings.grdp lists its parts.
 dubna/patches/own-strings.patch
