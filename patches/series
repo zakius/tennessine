@@ -68,6 +68,8 @@ dubna/patches/ublock-lists.patch
 # uBO's network engine no longer loses filters when a write's allocation grows its filter data,
 # from dubna.
 dubna/patches/ublock-filter-data-writes.patch
+# Its pattern trie and filter data grow by half again, not a page at a time, from dubna.
+dubna/patches/ublock-buffer-growth.patch
 # chrome.storage.local writes with unlimitedStorage don't count all that is stored first (uBO's
 # first write at each start did, over its 70 MB), from dubna.
 dubna/patches/unlimited-storage-quota.patch
