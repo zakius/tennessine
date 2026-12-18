@@ -587,6 +587,10 @@ def test_suites(apk, parallel):
     scripts.remove(traffic)
     groups = [Process(target=test_group, args=(apk, group, port))
               for group, port in (([traffic], 5576), (scripts, 5578))]
+    # With no adb server running, each group would start one, and the one that loses the port fails.
+    sys.path.insert(0, str(ROOT / 'tools'))
+    from screenshots import adb
+    adb('start-server')
     for group in groups:
         group.start()
     for group in groups:
