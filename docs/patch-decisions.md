@@ -28,7 +28,7 @@ Not taken: Helium's desktop UI and settings, its desktop-only patches, the icons
 - `spoof-extension-downloader-platform`: it changes the platform the Chrome Web Store download asks for, not where it goes; `extensions-phone` handles the store.
 - `disable-ai`: 59 desktop files; the one part Android needs, no optimization guide models, is in `google-traffic-android`.
 - `connectivity-check`: Chromium's captive portal detection, which Android doesn't build.
-- `disable-page-preloading`: preloading is off by default already; this would make its setting do nothing.
+- `disable-page-preloading`: preloading is off by default already; this would make its setting do nothing. It also stops the loading predictor, which records visited hosts whatever that setting says: zakius/dubna#342.
 - The crash reporting patches: tennessine's crash log (`crash-log`) is its own and uploads nothing.
 
 ## What the browser downloads by itself
