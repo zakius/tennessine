@@ -4,7 +4,7 @@ emulator or a rooted device, with the browser installed there. Each part
 starts from a fresh profile with setup finished.
 
   Accept-Language and navigator.languages name only the first of the user's
-  languages (Helium's reduce-accept-language-headers): with the browser in
+  languages (dubna/patches/accept-language.patch): with the browser in
   Polish, then English (Android's per-app languages), the header of a page and
   its image is pl-PL with its base language, as Chromium's reduction sends it,
   and no English.
