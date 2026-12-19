@@ -598,6 +598,16 @@ def test_suites(apk, parallel):
     return int(any(group.exitcode != 0 for group in groups))
 
 
+def exited(emulator):
+    """Whether the emulator crashed under a test that failed. Its process is still there for a
+    moment after adb loses the device, so poll() can miss the crash."""
+    try:
+        emulator.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
 def run_tests(apk, scripts, isolated=False):
     sys.path.insert(0, str(ROOT / 'tools'))
     from screenshots import DATA, PACKAGE, adb, device, finish_setup, shell, stop_device
@@ -634,7 +644,7 @@ def run_tests(apk, scripts, isolated=False):
         for script in scripts:
             print(f'== {script.name}', flush=True)
             code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
-            if code and emulator and emulator.poll() is not None:
+            if code and emulator and exited(emulator):
                 # The emulator's qemu crashes now and then as Android ends an app's process, in
                 # every GPU mode. Read-only AVDs lose the install on restart.
                 print(f'== {script.name} again: the emulator crashed', flush=True)
