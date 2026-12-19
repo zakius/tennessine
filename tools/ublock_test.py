@@ -120,7 +120,7 @@ def located(where):
 
 
 def eventually(check, what):
-    """Whether CHECK holds within 30 s."""
+    """Whether CHECK holds within 30 s, or longer after a slow start (wait_for)."""
     try:
         return bool(wait_for(check, 30, what))
     except AssertionError:
