@@ -233,8 +233,20 @@ def check(failures, what, ok):
         failures.append(what)
 
 
+def without_help_bubbles(flags=''):
+    """The browser's next starts show no in-product help, and have FLAGS: on a fresh profile a
+    bubble, such as page info's, comes up a moment after a link's page and takes the first Back.
+    The flags last until incognito_off() ends."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp, 'command-line')
+        path.write_text(f'_ --propagate-iph-for-testing {flags}\n')
+        adb('push', str(path), COMMAND_LINE)
+    shell(f'chmod 644 {COMMAND_LINE}')
+
+
 def paranoid(failures):
     print('paranoid mode', flush=True)
+    without_help_bubbles()
     # content_settings::CookieControlsMode::kIncognitoOnly: third-party cookies let through.
     fresh(preferences={'profile': {'cookie_controls_mode': 2}})
     check(failures, 'startup opens setup', opens_setup())
@@ -343,17 +355,11 @@ def incognito_off(failures, window=False):
     screen."""
     print('paranoid mode while a policy turns incognito off'
           + (', incognito in its own window' if window else ''), flush=True)
-    # IncognitoModeAvailability 1: incognito is unavailable.
-    # No in-product help: a fresh profile's bubble, such as page info's on the
-    # link's page, takes the first Back.
-    flags = ' --propagate-iph-for-testing'
+    # IncognitoModeAvailability 1: incognito is unavailable. In single quotes, the browser's
+    # reading of the file keeps the JSON's double ones.
+    flags = """--policy='{"IncognitoModeAvailability":1}'"""
     flags += ' --open-incognito-as-window' if window else ''
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp, 'command-line')
-        # In single quotes, the browser's reading of the file keeps the JSON's double ones.
-        path.write_text(f'''_ --policy='{{"IncognitoModeAvailability":1}}'{flags}\n''')
-        adb('push', str(path), COMMAND_LINE)
-    shell(f'chmod 644 {COMMAND_LINE}')
+    without_help_bubbles(flags)
     try:
         fresh()
         check(failures, 'startup opens setup', opens_setup())
