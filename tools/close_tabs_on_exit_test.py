@@ -46,7 +46,7 @@ import time
 from pathlib import Path
 
 from screenshots import DATA, PACKAGE, SETTINGS, adb, shell, tap
-from xpi_install_test import serve, tap_text, targets, wait_for
+from xpi_install_test import SLOW_START, serve, tap_text, targets, wait_for
 
 PRIVACY_SETTINGS = 'org.chromium.chrome.browser.privacy.settings.PrivacySettings'
 SWITCH = 'Close tabs on exit'
@@ -106,11 +106,13 @@ def open_pages(one_url, two_url):
     time.sleep(3)  # let tab_state0 metadata finish writing
 
 
-def restores_last_page(two_url):
-    """Whether the last test page comes back as a tab. Its tab is the one shown, which the
-    browser loads as it restores the tabs; the test waits twenty seconds for it."""
+def restores_last_page(two_url, kept):
+    """Whether the last test page comes back as a tab, as KEPT says it should. Its tab is the one
+    shown, which the browser loads as it restores the tabs; the test waits twenty seconds for it,
+    and longer for a slow start when it should come back."""
     try:
-        wait_for(lambda: any(t['url'] == two_url for t in page_targets(two_url)), 20, two_url)
+        wait_for(lambda: any(t['url'] == two_url for t in page_targets(two_url)), 20, two_url,
+                 slow_start=SLOW_START if kept else 0)
         return True
     except AssertionError:
         return False
@@ -293,7 +295,7 @@ def run(origin, case_id, switch, end, kept):
     open_pages(one_url, two_url)
     end()
     launch()
-    found = restores_last_page(two_url)
+    found = restores_last_page(two_url, kept)
     if found != kept:
         raise AssertionError(f'the tabs were {"kept" if found else "closed"}')
     if not kept and saved(one_url):

@@ -91,7 +91,7 @@ def plays(url, tap=False):
 
 def scroll_until(found, what):
     """Scrolls the settings list down a third of the screen at a time, slowly enough not to
-    fling past a row, until FOUND() is true; raises after a minute."""
+    fling past a row, until FOUND() is true; raises after a minute and wait_for's allowance."""
     width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm size')).groups())
 
     def scrolled():

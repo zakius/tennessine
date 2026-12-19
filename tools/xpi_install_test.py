@@ -161,14 +161,26 @@ def targets():
         return []
 
 
-def wait_for(check, timeout, what):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+# What a start of the browser can add to any wait on the emulator. Its GPU process now and then
+# hangs, and no page shows until Chromium's GPU watchdog ends that process: 15 s on Android, twice
+# that after the browser came to the foreground, plus another 15 s. With hardening_test's switches
+# on, a page's request can also leave the browser about 14 s late after a start (zakius/dubna#356).
+SLOW_START = 45
+
+
+def wait_for(check, timeout, what, slow_start=SLOW_START):
+    """CHECK()'s first true result, within TIMEOUT seconds and SLOW_START more. A wait that
+    needed some of SLOW_START says so in the log: if many do, the browser got slower. A check
+    expected to stay false passes slow_start=0, as it waits all of it."""
+    start = time.time()
+    while time.time() < start + timeout + slow_start:
         result = check()
         if result:
+            if time.time() > start + timeout:
+                print(f'  slow {time.time() - start:.0f} s, over {timeout} s, for {what}', flush=True)
             return result
         time.sleep(1)
-    raise AssertionError(f'timed out after {timeout}s waiting for {what}')
+    raise AssertionError(f'timed out after {timeout + slow_start}s waiting for {what}')
 
 
 def background(addon_id):
