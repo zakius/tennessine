@@ -19,6 +19,7 @@ class ParallelTest(unittest.TestCase):
             (tools / 'screenshots.py').write_text("""
 from pathlib import Path
 import os
+import subprocess
 DATA = PACKAGE = 'dummy'
 def adb(command, *args, **kwargs):
     if command == 'devices' and Path('crashed').exists():
@@ -36,7 +37,16 @@ def device(isolated, tmp):
     assert isolated and Path(tmp).is_dir()
     if Path('crashed').exists() and os.environ['ANDROID_SERIAL'] == 'emulator-5576':
         assert Path('detached').exists()
-    return type('Emulator', (), {'poll': lambda self: 1 if Path('crashed').exists() else None})()
+    return Emulator()
+class Emulator:
+    # A crashed emulator's process is still there for a moment after adb lost the device.
+    def poll(self):
+        return 1 if Path('exited').exists() else None
+    def wait(self, timeout):
+        if os.environ['ANDROID_SERIAL'] != 'emulator-5576' or not Path('crashed').exists():
+            raise subprocess.TimeoutExpired('emulator', timeout)
+        Path('exited').touch()
+        return 1
 def finish_setup(): pass
 def stop_device(emulator): pass
 """)
