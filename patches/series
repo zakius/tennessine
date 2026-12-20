@@ -69,6 +69,8 @@ dubna/patches/ublock-lists.patch
 dubna/patches/ublock-filter-data-writes.patch
 # Its pattern trie and filter data grow by half again, not a page at a time, from dubna.
 dubna/patches/ublock-buffer-growth.patch
+# Lists its updater fetched nothing for don't count as updated, from dubna.
+dubna/patches/ublock-empty-updates.patch
 # chrome.storage.local writes with unlimitedStorage don't count all that is stored first (uBO's
 # first write at each start did, over its 70 MB), from dubna.
 dubna/patches/unlimited-storage-quota.patch
@@ -97,6 +99,8 @@ patches/tennessine/recent-tabs-empty-state.patch
 
 # No saved history from dubna.
 dubna/patches/no-saved-history.patch
+# What the predictors learn of the sites visited only with preloading on and history saved, from dubna.
+dubna/patches/predictor-learning.patch
 # Links out of installed web apps, with per-app scope rules, from dubna.
 dubna/patches/app-links.patch
 # A prerendered page's cross-origin iframes wait until it is opened, from dubna.
