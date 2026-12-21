@@ -637,10 +637,41 @@ def run_tests(apk, scripts, isolated=False):
         shell(f"if [ -e '{prefs}' ] && [ ! -s '{prefs}' ]; then rm -f '{prefs}'; fi")
         finish_setup()
 
+    def restart():
+        """Starts the crashed emulator again and installs the APK on it."""
+        if isolated:
+            # adb's wait-for-disconnect can return while adb still lists the crashed
+            # emulator, offline, and device() takes that row for another session's.
+            serial = os.environ['ANDROID_SERIAL'].encode()
+            deadline = time.monotonic() + 60
+            while b'\n' + serial + b'\t' in adb('devices'):
+                if time.monotonic() > deadline:
+                    sys.exit(f'{serial.decode()} stayed attached after its emulator crashed')
+                time.sleep(1)
+        started = device(isolated=isolated, tmp=tmp)
+        if not isolated:
+            adb('root')
+            adb('wait-for-device', timeout=60)
+            # Restore the profile saved by the interrupted script.
+            for backup in shell('ls /data/local/tmp/*-profile.tar 2>/dev/null || true').split():
+                shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete; '
+                      f'tar -C {DATA} -xpf {backup}; chcon -R "$(stat -c %C {DATA})" {DATA}; '
+                      f'rm {backup}')
+        install()
+        return started
+
     emulator = None
     try:
         emulator = device(isolated=isolated, tmp=tmp)
-        install()
+        try:
+            install()
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            # The same qemu crash as below can hit the install, which ends the browser's
+            # process: the device goes offline at `adb root`.
+            if not emulator or not exited(emulator):
+                raise
+            print('== install again: the emulator crashed', flush=True)
+            emulator = restart()
         for script in scripts:
             print(f'== {script.name}', flush=True)
             code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
@@ -648,25 +679,7 @@ def run_tests(apk, scripts, isolated=False):
                 # The emulator's qemu crashes now and then as Android ends an app's process, in
                 # every GPU mode. Read-only AVDs lose the install on restart.
                 print(f'== {script.name} again: the emulator crashed', flush=True)
-                if isolated:
-                    # adb's wait-for-disconnect can return while adb still lists the crashed
-                    # emulator, offline, and device() takes that row for another session's.
-                    serial = os.environ['ANDROID_SERIAL'].encode()
-                    deadline = time.monotonic() + 60
-                    while b'\n' + serial + b'\t' in adb('devices'):
-                        if time.monotonic() > deadline:
-                            sys.exit(f'{serial.decode()} stayed attached after its emulator crashed')
-                        time.sleep(1)
-                emulator = device(isolated=isolated, tmp=tmp)
-                if not isolated:
-                    adb('root')
-                    adb('wait-for-device', timeout=60)
-                    # Restore the profile saved by the interrupted script.
-                    for backup in shell('ls /data/local/tmp/*-profile.tar 2>/dev/null || true').split():
-                        shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete; '
-                              f'tar -C {DATA} -xpf {backup}; chcon -R "$(stat -c %C {DATA})" {DATA}; '
-                              f'rm {backup}')
-                install()
+                emulator = restart()
                 code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
             if code:
                 failed.append(script.name)
