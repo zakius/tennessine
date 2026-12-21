@@ -639,6 +639,7 @@ def run_tests(apk, scripts, isolated=False):
 
     def restart():
         """Starts the crashed emulator again and installs the APK on it."""
+        nonlocal emulator
         if isolated:
             # adb's wait-for-disconnect can return while adb still lists the crashed
             # emulator, offline, and device() takes that row for another session's.
@@ -648,7 +649,8 @@ def run_tests(apk, scripts, isolated=False):
                 if time.monotonic() > deadline:
                     sys.exit(f'{serial.decode()} stayed attached after its emulator crashed')
                 time.sleep(1)
-        started = device(isolated=isolated, tmp=tmp)
+        # Set at once, so that the finally below stops it if what follows fails.
+        emulator = device(isolated=isolated, tmp=tmp)
         if not isolated:
             adb('root')
             adb('wait-for-device', timeout=60)
@@ -658,7 +660,6 @@ def run_tests(apk, scripts, isolated=False):
                       f'tar -C {DATA} -xpf {backup}; chcon -R "$(stat -c %C {DATA})" {DATA}; '
                       f'rm {backup}')
         install()
-        return started
 
     emulator = None
     try:
@@ -671,7 +672,7 @@ def run_tests(apk, scripts, isolated=False):
             if not emulator or not exited(emulator):
                 raise
             print('== install again: the emulator crashed', flush=True)
-            emulator = restart()
+            restart()
         for script in scripts:
             print(f'== {script.name}', flush=True)
             code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
@@ -679,7 +680,7 @@ def run_tests(apk, scripts, isolated=False):
                 # The emulator's qemu crashes now and then as Android ends an app's process, in
                 # every GPU mode. Read-only AVDs lose the install on restart.
                 print(f'== {script.name} again: the emulator crashed', flush=True)
-                emulator = restart()
+                restart()
                 code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
             if code:
                 failed.append(script.name)
