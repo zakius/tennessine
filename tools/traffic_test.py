@@ -60,7 +60,7 @@ the command line. With APK, it first installs
 that build over the installed one (an x86_64 build for the emulator:
 ./tennessine.py build x64).
 
-Usage: tools/traffic_test.py [APK]
+Usage: tools/traffic_test.py [APK] [--run NAME]
 """
 import argparse
 from collections import Counter
@@ -660,9 +660,24 @@ def check_server_unused(name, paths):
     return []
 
 
+AD = {AD_SECONDS: lambda: open_url(f'http://localhost:{DRM_PORT}/ad.html')}
+# {name: (Local State, URL, steps, where uBO may fetch its lists)}
+RUNS = {
+    'setup not finished': (None, f'https://{PAGE}/', AD, 'nowhere'),
+    'defaults': (FINISHED, f'https://{PAGE}/', AD, 'anywhere'),
+    'shut in': (SHUT_IN, f'https://{PAGE}/', AD, 'nowhere'),
+    'shut in, lists updated': (SHUT_IN, f'https://{PAGE}/',
+                               {UPDATE_SECONDS: update_lists_now, **AD}, 'anywhere'),
+    'through my server': (THROUGH_SERVER, f'https://{PAGE}/', AD, 'server'),
+    'shut in, server set': (SHUT_IN_WITH_SERVER, f'https://{PAGE}/', AD, 'nowhere'),
+    'drm page': (FINISHED, f'http://localhost:{DRM_PORT}/drm.html', {}, 'anywhere'),
+}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('apk', nargs='?')
+    parser.add_argument('--run', choices=RUNS, help='only this run (default: all, one by one)')
     args = parser.parse_args()
     adb('root')
     adb('wait-for-device', timeout=30)
@@ -680,16 +695,6 @@ def main():
     uid = shell(f'stat -c %u {DATA}').strip()
     earlier = set()
     pages = helium_services = None
-    ad = {AD_SECONDS: lambda: open_url(f'http://localhost:{DRM_PORT}/ad.html')}
-    # (name, Local State, URL, steps, where uBO may fetch its lists)
-    runs = (('setup not finished', None, f'https://{PAGE}/', ad, 'nowhere'),
-            ('defaults', FINISHED, f'https://{PAGE}/', ad, 'anywhere'),
-            ('shut in', SHUT_IN, f'https://{PAGE}/', ad, 'nowhere'),
-            ('shut in, lists updated', SHUT_IN, f'https://{PAGE}/',
-             {UPDATE_SECONDS: update_lists_now, **ad}, 'anywhere'),
-            ('through my server', THROUGH_SERVER, f'https://{PAGE}/', ad, 'server'),
-            ('shut in, server set', SHUT_IN_WITH_SERVER, f'https://{PAGE}/', ad, 'nowhere'),
-            ('drm page', FINISHED, f'http://localhost:{DRM_PORT}/drm.html', {}, 'anywhere'))
     try:
         pages = serve_pages()
         helium_services = serve_helium_services()
@@ -698,7 +703,8 @@ def main():
             adb('reverse', f'tcp:{port}', f'tcp:{server.server_address[1]}')
         mark = unused_mark()
         mark_connections(uid, mark)
-        for name, local_state, url, steps, lists in runs:
+        for name in [args.run] if args.run else RUNS:
+            local_state, url, steps, lists = RUNS[name]
             drm = name == 'drm page'
             del pages.paths[:], helium_services.paths[:]
             set_locale(REGIONAL_LOCALE if local_state in (SHUT_IN, None) else '')
@@ -713,9 +719,10 @@ def main():
                 failures += check_server(name, helium_services.paths)
             if local_state is SHUT_IN_WITH_SERVER:
                 failures += check_server_unused(name, helium_services.paths)
-        print(f'drm page: the page reported {pages.results}')
-        if 'license request' not in pages.results:
-            failures.append('drm page: no license request: MediaDrm not provisioned')
+            if drm:
+                print(f'drm page: the page reported {pages.results}')
+                if 'license request' not in pages.results:
+                    failures.append('drm page: no license request: MediaDrm not provisioned')
     finally:
         mark_connections(uid, None)
         set_locale('')
