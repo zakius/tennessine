@@ -65,6 +65,8 @@ class Devtools:
         while b'\r\n\r\n' not in response:
             response += self._recv(1)
         self.next_id = 0
+        # The events that came while call() waited for its result.
+        self.events = []
 
     def _recv(self, n):
         data = b''
@@ -95,6 +97,8 @@ class Devtools:
                 if 'error' in message:
                     sys.exit(f'screenshots: {method}: {message["error"]}')
                 return message.get('result', {})
+            if 'method' in message:
+                self.events.append(message)
 
     def close(self):
         self.sock.close()

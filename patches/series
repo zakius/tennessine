@@ -59,6 +59,8 @@ helium/patches/helium/core/ublock-setup-sources.patch
 helium/patches/helium/core/ublock-install-as-component.patch
 helium/patches/helium/core/ublock-reconfigure-defaults.patch
 helium/patches/helium/core/ublock-dns-uncloaking.patch
+# Blink hands uBO each element's class and id names, so its cosmetic filters don't scan the page.
+helium/patches/helium/core/ublock-selector-tokens.patch
 # chrome://extensions lists it, so it can be turned off.
 helium/patches/helium/ui/ublock-show-in-settings.patch
 # Its filter lists as browser traffic routes them, and "Update uBlock Origin's filter lists", from dubna

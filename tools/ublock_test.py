@@ -10,7 +10,9 @@ profile.
   Renamed prefs: a profile from a release whose uBO prefs had the tennessine.
   prefix, and whose user removed the downloaded uBO, gets it back turned off,
   as before; the values move to the new names.
-  Pages: the next page's blocked frames use the process that
+  Pages: Blink hands uBO's content script each element's class and id names
+  (Helium's ublock-selector-tokens), and an element that a script adds with an
+  ad's class is hidden. The next page's blocked frames use the process that
   this page's had (dubna/patches/blocked-subframe-process.patch).
 
 With OLD_APK and NEW_APK, the update from a build that downloaded uBO on first
@@ -332,7 +334,8 @@ def pages(failures):
     def frame_process(path):
         """Opens the page at PATH, and names the process of its blocked frame:
         each renderer has one isolate for its pages."""
-        tab.call('Page.navigate', url=f'http://127.0.0.1:{port}{path}')
+        # EasyList hides nothing by class on localhost itself.
+        tab.call('Page.navigate', url=f'http://page.localhost:{port}{path}')
         wait_for(lambda: run('document.title') == f'{path[1:]} done', 30, path)
         target = wait_for(lambda: frame(path), 30, f"{path}'s blocked frame")
         session = Devtools(f'ws://127.0.0.1:{DEVTOOLS_PORT}/devtools/page/{target["targetId"]}')
@@ -345,6 +348,18 @@ def pages(failures):
         first = frame_process('/first')
         check(failures, "the next page's blocked frame uses the same process",
               frame_process('/second') == first)
+        tab.call('Runtime.enable')
+        worlds = [event['params']['context'] for event in tab.events
+                  if event['method'] == 'Runtime.executionContextCreated']
+        world = [w['id'] for w in worlds if w['origin'] == f'chrome-extension://{UBLOCK}'][-1]
+        check(failures, "Blink hands uBO the page's class and id names",
+              run('typeof heliumObserveSelectorTokens', contextId=world) == 'function')
+        run("document.body.insertAdjacentHTML('beforeend',"
+            " '<section><p class=\"sponsored-ad\">ad</p><p class=text>text</p></section>')")
+        shown = "getComputedStyle(document.querySelector('{}')).display".format
+        check(failures, 'an ad that a script adds is hidden',
+              eventually(lambda: run(shown('.sponsored-ad')) == 'none', 'the ad to go'))
+        check(failures, 'the text beside it shows', run(shown('.text')) == 'block')
     finally:
         tab.close()
         adb('reverse', '--remove', f'tcp:{port}')
