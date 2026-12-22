@@ -213,7 +213,12 @@ def stop_device(emulator):
         adb('shell', f'am force-stop {PACKAGE}; sync', timeout=30)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         pass
-    adb('emu', 'kill')
+    try:
+        adb('emu', 'kill')
+    except subprocess.CalledProcessError:
+        # qemu can crash as the force-stop ends the browser's process, and it is stopped then.
+        # The wait still fails when it runs on.
+        pass
     emulator.wait(timeout=60)
 
 
