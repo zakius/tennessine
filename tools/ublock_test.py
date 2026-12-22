@@ -10,6 +10,8 @@ profile.
   Renamed prefs: a profile from a release whose uBO prefs had the tennessine.
   prefix, and whose user removed the downloaded uBO, gets it back turned off,
   as before; the values move to the new names.
+  Pages: the next page's blocked frames use the process that
+  this page's had (dubna/patches/blocked-subframe-process.patch).
 
 With OLD_APK and NEW_APK, the update from a build that downloaded uBO on first
 run (tennessine before December 2026; an x86_64 build for the emulator) to
@@ -28,13 +30,16 @@ installed build if none is given.
 Usage: tools/ublock_test.py [OLD_APK NEW_APK]
 """
 import argparse
+import http.server
 import json
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
-from screenshots import DATA, PACKAGE, UBLOCK, Devtools, adb, finish_setup, shell
+from screenshots import (DATA, DEVTOOLS_PORT, PACKAGE, UBLOCK, Devtools, adb, devtools,
+                         finish_setup, shell)
 from xpi_install_test import background, tap_text, targets, wait_for
 
 BACKUP = '/data/local/tmp/ublock-test-profile.tar'
@@ -266,6 +271,86 @@ def migrated(failures, old_apk, new_apk):
           and entries[0]['state'] == 'DISABLED' and located(COMPONENT))
 
 
+class Page(http.server.BaseHTTPRequestHandler):
+    """A page with a frame that uBO blocks. The script's no-store response keeps
+    the page out of the back/forward cache, where it would keep its processes
+    by itself."""
+
+    def do_GET(self):
+        body = b'data' if self.path == '/data' else (
+            f'<!doctype html><title>{self.path[1:]}</title>'
+            f'<iframe src="https://ad.doubleclick.net/adi{self.path}"></iframe>'
+            "<script>fetch('/data').then(data => data.text())"
+            '.then(() => document.title += " done")</script>').encode()
+        self.send_response(200)
+        for name, value in (('Content-Type', 'text/html'), ('Cache-Control', 'no-store'),
+                            ('Content-Length', str(len(body)))):
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def filters():
+    """Whether uBO has its lists. It restarts itself on its first launch, so an
+    evaluation can meet a page that goes away: Devtools then exits."""
+    ubo = background(UBLOCK)
+    try:
+        return bool(ubo) and evaluate(ubo, 'self.µBlock?.readyToFilter')
+    except (OSError, AssertionError, SystemExit):
+        return False
+
+
+def frame(path):
+    """The blocked frame of the page at PATH. /json/list leaves frames out."""
+    browser = devtools()
+    try:
+        return next((target for target in browser.call('Target.getTargets')['targetInfos']
+                     if target['type'] == 'iframe' and target['url'].endswith(f'/adi{path}')), None)
+    finally:
+        browser.close()
+
+
+def pages(failures):
+    print('pages', flush=True)
+    wipe()
+    start()
+    wait_for(filters, 60, 'uBO to filter')
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    adb('reverse', f'tcp:{port}', f'tcp:{port}')
+    tab = Devtools(wait_for(lambda: [t for t in targets() if t['type'] == 'page'], 30,
+                            'a tab')[0]['webSocketDebuggerUrl'])
+
+    def run(expression, **options):
+        return tab.call('Runtime.evaluate', expression=expression, returnByValue=True,
+                        **options)['result'].get('value')
+
+    def frame_process(path):
+        """Opens the page at PATH, and names the process of its blocked frame:
+        each renderer has one isolate for its pages."""
+        tab.call('Page.navigate', url=f'http://127.0.0.1:{port}{path}')
+        wait_for(lambda: run('document.title') == f'{path[1:]} done', 30, path)
+        target = wait_for(lambda: frame(path), 30, f"{path}'s blocked frame")
+        session = Devtools(f'ws://127.0.0.1:{DEVTOOLS_PORT}/devtools/page/{target["targetId"]}')
+        try:
+            return session.call('Runtime.getIsolateId')['id']
+        finally:
+            session.close()
+
+    try:
+        first = frame_process('/first')
+        check(failures, "the next page's blocked frame uses the same process",
+              frame_process('/second') == first)
+    finally:
+        tab.close()
+        adb('reverse', '--remove', f'tcp:{port}')
+        server.shutdown()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('apks', nargs='*', metavar='OLD_APK NEW_APK')
@@ -287,6 +372,7 @@ def main():
     try:
         built_in(failures)
         renamed_prefs(failures)
+        pages(failures)
         if args.apks:
             migrated(failures, *args.apks)
     finally:
