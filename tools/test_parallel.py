@@ -8,6 +8,21 @@ import tempfile
 import unittest
 
 
+class StopDeviceTest(unittest.TestCase):
+    def test_emulator_crashes_while_stopping(self):
+        # adb fails, as it does with no emulator left, and the emulator ends by itself.
+        code = """
+import subprocess, screenshots
+screenshots.ADB = 'false'
+emulator = subprocess.Popen(['sleep', '0.5'])
+screenshots.stop_device(emulator)
+assert emulator.returncode == 0
+"""
+        result = subprocess.run([sys.executable, '-c', code], cwd=Path(__file__).parent,
+                                text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
 class ParallelTest(unittest.TestCase):
     def test_isolation_failure_and_crash_recovery(self):
         with tempfile.TemporaryDirectory() as tmp:
