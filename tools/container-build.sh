@@ -69,6 +69,8 @@ prepare() {
   mkdir -p chromium/src
   cd chromium/src
   if [ -d .git ]; then
+    # First, so that no build takes a tree that a stopped prepare left half reset for a prepared one.
+    rm -f .tennessine-prepared.json
     # A record left by a prepare that was stopped is from the last tree that built. Recording the
     # half-prepared tree over it would lose the times, and the next build recompile everything.
     if [ ! -f $state ]; then
@@ -117,8 +119,8 @@ prepare() {
   source $SCRIPT_DIR/post-sync.sh
   step "prepare: restore file times"
   $keep restore $state $PWD $(dependencies)
-  mv /build/prepared.json.new .tennessine-prepared.json
   rm -f $state
+  mv /build/prepared.json.new .tennessine-prepared.json
   cd $SCRIPT_DIR
 }
 
