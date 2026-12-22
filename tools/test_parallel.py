@@ -23,7 +23,8 @@ import subprocess
 DATA = PACKAGE = 'dummy'
 class EmulatorExited(SystemExit): pass
 FAIL = os.environ['FAIL']
-crashed, polls, detached = (Path(f'{name}-{FAIL}') for name in ('crashed', 'polls', 'detached'))
+crashed, polls, detached, rebooted = (
+    Path(f'{name}-{FAIL}') for name in ('crashed', 'polls', 'detached', 'rebooted'))
 def adb(command, *args, **kwargs):
     if command == 'devices' and crashed.exists():
         # After a crash adb lists the emulator, offline, for a while.
@@ -40,8 +41,10 @@ def device(isolated, tmp):
     if os.environ['ANDROID_SERIAL'] == 'emulator-5576':
         if crashed.exists():
             assert detached.exists()
-        elif FAIL == 'boot':
+        # 'crash-boot' crashes under a test, then as it boots again.
+        if not rebooted.exists() and (FAIL == 'boot' or FAIL == 'crash-boot' and crashed.exists()):
             crashed.touch()
+            rebooted.touch()
             raise EmulatorExited('emulator-5576 exited before completing boot')
     return Emulator()
 class Emulator:
@@ -62,12 +65,13 @@ from pathlib import Path
 import os, sys
 name = Path(__file__).name
 Path(name).write_text(os.environ['ANDROID_SERIAL'] + ' ' + os.environ['DEVTOOLS_PORT'])
-if os.environ['FAIL'] == 'crash' and name == 'traffic_test.py' and not Path('crashed-crash').exists():
-    Path('crashed-crash').touch()
+crashed = Path('crashed-' + os.environ['FAIL'])
+if os.environ['FAIL'].startswith('crash') and name == 'traffic_test.py' and not crashed.exists():
+    crashed.touch()
     sys.exit(1)
 sys.exit(int(os.environ['FAIL'] == name))
 """)
-            for fail in ('', 'traffic_test.py', 'other_test.py', 'crash', 'boot'):
+            for fail in ('', 'traffic_test.py', 'other_test.py', 'crash', 'boot', 'crash-boot'):
                 with self.subTest(fail=fail):
                     result = subprocess.run([sys.executable, 'tennessine.py', 'test', '--parallel', 'dummy.apk'],
                                             cwd=root, env={**os.environ, 'HOME': tmp, 'FAIL': fail},
@@ -75,5 +79,5 @@ sys.exit(int(os.environ['FAIL'] == name))
                     self.assertEqual(result.returncode, int(fail.endswith('.py')), result.stderr)
                     self.assertEqual((root / 'traffic_test.py').read_text(), 'emulator-5576 9576')
                     self.assertEqual((root / 'other_test.py').read_text(), 'emulator-5578 9578')
-            self.assertEqual((root / 'emulator-5576').read_text().count('installed'), 6)
-            self.assertEqual((root / 'emulator-5578').read_text().count('installed'), 5)
+            self.assertEqual((root / 'emulator-5576').read_text().count('installed'), 8)
+            self.assertEqual((root / 'emulator-5578').read_text().count('installed'), 6)
