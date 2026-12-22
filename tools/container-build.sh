@@ -65,12 +65,17 @@ dependencies() {
 # the sync and the compile resume from where they were. Files whose content comes out as at the
 # last prepare get their old time back (tools/keep_mtimes.py), so only what changed recompiles.
 prepare() {
-  local keep="python3 $SCRIPT_DIR/tools/keep_mtimes.py" state=/build/keep-mtimes.json
+  local keep="python3 $SCRIPT_DIR/tools/keep_mtimes.py" state=/build/file-times.json
   mkdir -p chromium/src
   cd chromium/src
   if [ -d .git ]; then
-    step "prepare: record file times"
-    $keep save $state $PWD $(dependencies)
+    # A record left by a prepare that was stopped is from the last tree that built. Recording the
+    # half-prepared tree over it would lose the times, and the next build recompile everything.
+    if [ ! -f $state ]; then
+      step "prepare: record file times"
+      $keep save $state.part $PWD $(dependencies)
+      mv $state.part $state
+    fi
     step "prepare: reset the tree"
     git am --abort 2>/dev/null || true
     # gclient dependencies that patches, post-sync.sh or domain substitution edit, so that
@@ -113,6 +118,7 @@ prepare() {
   step "prepare: restore file times"
   $keep restore $state $PWD $(dependencies)
   mv /build/prepared.json.new .tennessine-prepared.json
+  rm -f $state
   cd $SCRIPT_DIR
 }
 
