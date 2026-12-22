@@ -610,7 +610,8 @@ def exited(emulator):
 
 def run_tests(apk, scripts, isolated=False):
     sys.path.insert(0, str(ROOT / 'tools'))
-    from screenshots import DATA, PACKAGE, adb, device, finish_setup, shell, stop_device
+    from screenshots import (DATA, PACKAGE, EmulatorExited, adb, device, finish_setup, shell,
+                             stop_device)
     out = ROOT / 'work/build/tennessine/chromium/src/out/release'
     apks = [Path(apk)] if apk else sorted(out.glob('*-x86_64.apk'))
     if len(apks) != 1 or not apks[0].is_file():
@@ -663,9 +664,13 @@ def run_tests(apk, scripts, isolated=False):
 
     emulator = None
     try:
-        emulator = device(isolated=isolated, tmp=tmp)
         try:
+            emulator = device(isolated=isolated, tmp=tmp)
             install()
+        except EmulatorExited as error:
+            # qemu can crash while Android boots, too.
+            print(f'== start again: {error}', flush=True)
+            restart()
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             # The same qemu crash as below can hit the install, which ends the browser's
             # process: the device goes offline at `adb root`.

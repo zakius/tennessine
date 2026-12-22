@@ -167,6 +167,10 @@ def gpu():
     return 'host' if x_server and any(Path('/dev/dri').glob('renderD*')) else 'swiftshader_indirect'
 
 
+class EmulatorExited(SystemExit):
+    """The emulator ended before Android had booted."""
+
+
 def device(isolated=False, tmp=None):
     """Starts the emulator unless its device is attached; returns its process or None.
     With other emulators attached, ANDROID_SERIAL (emulator-<port>) names this one."""
@@ -187,7 +191,7 @@ def device(isolated=False, tmp=None):
 
     def booted():
         if emulator.poll() is not None:
-            sys.exit(f'{serial} exited before completing boot')
+            raise EmulatorExited(f'{serial} exited before completing boot')
         return subprocess.run([ADB, 'shell', 'getprop', 'sys.boot_completed'],
                               capture_output=True).stdout.strip() == b'1'
 

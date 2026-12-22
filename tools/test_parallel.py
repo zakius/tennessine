@@ -21,6 +21,7 @@ from pathlib import Path
 import os
 import subprocess
 DATA = PACKAGE = 'dummy'
+class EmulatorExited(SystemExit): pass
 def adb(command, *args, **kwargs):
     if command == 'devices' and Path('crashed').exists():
         # After a crash adb lists the emulator, offline, for a while.
@@ -37,6 +38,10 @@ def device(isolated, tmp):
     assert isolated and Path(tmp).is_dir()
     if Path('crashed').exists() and os.environ['ANDROID_SERIAL'] == 'emulator-5576':
         assert Path('detached').exists()
+    if os.environ['FAIL'] == 'boot' and os.environ['ANDROID_SERIAL'] == 'emulator-5576':
+        if not Path('boot-crashed').exists():
+            Path('boot-crashed').touch()
+            raise EmulatorExited('emulator-5576 exited before completing boot')
     return Emulator()
 class Emulator:
     # A crashed emulator's process is still there for a moment after adb lost the device.
@@ -61,7 +66,7 @@ if os.environ['FAIL'] == 'crash' and name == 'traffic_test.py' and not Path('cra
     sys.exit(1)
 sys.exit(int(os.environ['FAIL'] == name))
 """)
-            for fail in ('', 'traffic_test.py', 'other_test.py', 'crash'):
+            for fail in ('', 'traffic_test.py', 'other_test.py', 'crash', 'boot'):
                 with self.subTest(fail=fail):
                     result = subprocess.run([sys.executable, 'tennessine.py', 'test', '--parallel', 'dummy.apk'],
                                             cwd=root, env={**os.environ, 'HOME': tmp, 'FAIL': fail},
@@ -69,5 +74,5 @@ sys.exit(int(os.environ['FAIL'] == name))
                     self.assertEqual(result.returncode, int(fail.endswith('.py')), result.stderr)
                     self.assertEqual((root / 'traffic_test.py').read_text(), 'emulator-5576 9576')
                     self.assertEqual((root / 'other_test.py').read_text(), 'emulator-5578 9578')
-            self.assertEqual((root / 'emulator-5576').read_text().count('installed'), 5)
-            self.assertEqual((root / 'emulator-5578').read_text().count('installed'), 4)
+            self.assertEqual((root / 'emulator-5576').read_text().count('installed'), 6)
+            self.assertEqual((root / 'emulator-5578').read_text().count('installed'), 5)
