@@ -638,20 +638,31 @@ def run_tests(apk, scripts, isolated=False):
         shell(f"if [ -e '{prefs}' ] && [ ! -s '{prefs}' ]; then rm -f '{prefs}'; fi")
         finish_setup()
 
+    def wait_detached():
+        # adb's wait-for-disconnect can return while adb still lists the crashed emulator,
+        # and device() takes that row for another session's, or for a running one.
+        serial = os.environ['ANDROID_SERIAL'].encode()
+        deadline = time.monotonic() + 60
+        while b'\n' + serial + b'\t' in adb('devices'):
+            if time.monotonic() > deadline:
+                sys.exit(f'{serial.decode()} stayed attached after its emulator crashed')
+            time.sleep(1)
+
+    def start():
+        """Starts the emulator, once more if its qemu crashes while Android boots."""
+        try:
+            return device(isolated=isolated, tmp=tmp)
+        except EmulatorExited as error:
+            print(f'== start again: {error}', flush=True)
+            wait_detached()
+            return device(isolated=isolated, tmp=tmp)
+
     def restart():
         """Starts the crashed emulator again and installs the APK on it."""
         nonlocal emulator
-        if isolated:
-            # adb's wait-for-disconnect can return while adb still lists the crashed
-            # emulator, offline, and device() takes that row for another session's.
-            serial = os.environ['ANDROID_SERIAL'].encode()
-            deadline = time.monotonic() + 60
-            while b'\n' + serial + b'\t' in adb('devices'):
-                if time.monotonic() > deadline:
-                    sys.exit(f'{serial.decode()} stayed attached after its emulator crashed')
-                time.sleep(1)
+        wait_detached()
         # Set at once, so that the finally below stops it if what follows fails.
-        emulator = device(isolated=isolated, tmp=tmp)
+        emulator = start()
         if not isolated:
             adb('root')
             adb('wait-for-device', timeout=60)
@@ -664,13 +675,9 @@ def run_tests(apk, scripts, isolated=False):
 
     emulator = None
     try:
+        emulator = start()
         try:
-            emulator = device(isolated=isolated, tmp=tmp)
             install()
-        except EmulatorExited as error:
-            # qemu can crash while Android boots, too.
-            print(f'== start again: {error}', flush=True)
-            restart()
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             # The same qemu crash as below can hit the install, which ends the browser's
             # process: the device goes offline at `adb root`.

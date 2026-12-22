@@ -22,25 +22,26 @@ import os
 import subprocess
 DATA = PACKAGE = 'dummy'
 class EmulatorExited(SystemExit): pass
+FAIL = os.environ['FAIL']
+crashed, polls, detached = (Path(f'{name}-{FAIL}') for name in ('crashed', 'polls', 'detached'))
 def adb(command, *args, **kwargs):
-    if command == 'devices' and Path('crashed').exists():
+    if command == 'devices' and crashed.exists():
         # After a crash adb lists the emulator, offline, for a while.
-        polls = Path('polls')
         polls.write_text(polls.read_text() + '.' if polls.exists() else '.')
         if polls.read_text() == '.':
             return b'List of devices attached\\nemulator-5576\\toffline\\n'
-        Path('detached').touch()
+        detached.touch()
         return b'List of devices attached\\n'
     if command == 'install':
         Path(os.environ['ANDROID_SERIAL']).open('a').write('installed\\n')
 def shell(cmd): return '33'
 def device(isolated, tmp):
     assert isolated and Path(tmp).is_dir()
-    if Path('crashed').exists() and os.environ['ANDROID_SERIAL'] == 'emulator-5576':
-        assert Path('detached').exists()
-    if os.environ['FAIL'] == 'boot' and os.environ['ANDROID_SERIAL'] == 'emulator-5576':
-        if not Path('boot-crashed').exists():
-            Path('boot-crashed').touch()
+    if os.environ['ANDROID_SERIAL'] == 'emulator-5576':
+        if crashed.exists():
+            assert detached.exists()
+        elif FAIL == 'boot':
+            crashed.touch()
             raise EmulatorExited('emulator-5576 exited before completing boot')
     return Emulator()
 class Emulator:
@@ -48,7 +49,7 @@ class Emulator:
     def poll(self):
         return 1 if Path('exited').exists() else None
     def wait(self, timeout):
-        if os.environ['ANDROID_SERIAL'] != 'emulator-5576' or not Path('crashed').exists():
+        if os.environ['ANDROID_SERIAL'] != 'emulator-5576' or not crashed.exists():
             raise subprocess.TimeoutExpired('emulator', timeout)
         Path('exited').touch()
         return 1
@@ -61,8 +62,8 @@ from pathlib import Path
 import os, sys
 name = Path(__file__).name
 Path(name).write_text(os.environ['ANDROID_SERIAL'] + ' ' + os.environ['DEVTOOLS_PORT'])
-if os.environ['FAIL'] == 'crash' and name == 'traffic_test.py' and not Path('crashed').exists():
-    Path('crashed').touch()
+if os.environ['FAIL'] == 'crash' and name == 'traffic_test.py' and not Path('crashed-crash').exists():
+    Path('crashed-crash').touch()
     sys.exit(1)
 sys.exit(int(os.environ['FAIL'] == name))
 """)
