@@ -40,7 +40,7 @@ test [APK]           the emulator tests, tools/*_test.py, on the emulator
                      (AVD tennessine, started when no device is attached and stopped again)
                      with APK installed first, default the local build's x86_64 APK (build
                      x64): the emulator's ARM translation crashes arm64 Chromium. Exits 1
-                     when any test fails. With --parallel, run traffic on its own emulator.
+                     when any test fails. With --parallel, on EMULATORS emulators at once.
 version-code         prints the versionCode a build of the checkout's commit has.
 
 LICENSING: GPL-3.0 (LICENSE). Chromium (BSD) with Helium's core patches (GPL-3.0; the
@@ -555,11 +555,17 @@ def purge_cloudflare(host):
     run('ssh', host, 'python3', '-', env('CLOUDFLARE_TOKEN_FILE'), zone, *urls, input=PURGE_SCRIPT, text=True)
 
 
-def test_group(apk, scripts, port):
+# Emulators that test --parallel runs at once, each with 4 of the machine's CPUs and 2 GB.
+EMULATORS = 6
+# How long each job of test --parallel took last, to start the longest first.
+TEST_TIMES = ROOT / 'work/test-times.json'
+
+
+def test_worker(apk, port, jobs, results):
     # Each process imports screenshots with its own device and host forwarding port.
     os.environ['ANDROID_SERIAL'] = f'emulator-{port}'
     os.environ['DEVTOOLS_PORT'] = str(port + 4000)
-    sys.exit(run_tests(apk, scripts, isolated=True))
+    sys.exit(run_tests(apk, iter(jobs.get, None), isolated=True, results=results))
 
 
 def test(apk, parallel=False):
@@ -581,21 +587,35 @@ def test(apk, parallel=False):
 def test_suites(apk, parallel):
     scripts = sorted((ROOT / 'tools').glob('*_test.py'))
     if not parallel:
-        return run_tests(apk, scripts)
-    from multiprocessing import Process
-    traffic = ROOT / 'tools/traffic_test.py'
-    scripts.remove(traffic)
-    groups = [Process(target=test_group, args=(apk, group, port))
-              for group, port in (([traffic], 5576), (scripts, 5578))]
-    # With no adb server running, each group would start one, and the one that loses the port fails.
+        return run_tests(apk, [(script.name,) for script in scripts])
+    from multiprocessing import Process, SimpleQueue
     sys.path.insert(0, str(ROOT / 'tools'))
     from screenshots import adb
+    from traffic_test import RUNS
+    # Each of the traffic test's runs watches the browser for minutes: a job of its own.
+    jobs = [(script.name,) for script in scripts if script.name != 'traffic_test.py']
+    jobs += [('traffic_test.py', '--run', run) for run in RUNS]
+    times = json.loads(TEST_TIMES.read_text()) if TEST_TIMES.exists() else {}
+    # A job not timed yet goes first: it may be a long one.
+    jobs.sort(key=lambda job: -times.get(' '.join(job), 1000))
+    queue, results = SimpleQueue(), SimpleQueue()
+    # Then a None for each worker, which ends it.
+    for job in [*jobs, *[None] * EMULATORS]:
+        queue.put(job)
+    # With no adb server running, each worker would start one, and those that lose the port fail.
     adb('start-server')
-    for group in groups:
-        group.start()
-    for group in groups:
-        group.join()
-    return int(any(group.exitcode != 0 for group in groups))
+    workers = [Process(target=test_worker, args=(apk, 5576 + 2 * i, queue, results))
+               for i in range(EMULATORS)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join()
+    while not results.empty():
+        name, seconds = results.get()
+        times[name] = seconds
+    TEST_TIMES.parent.mkdir(exist_ok=True)
+    TEST_TIMES.write_text(json.dumps(times, indent=1, sort_keys=True))
+    return int(any(worker.exitcode != 0 for worker in workers))
 
 
 def exited(emulator):
@@ -608,7 +628,10 @@ def exited(emulator):
     return True
 
 
-def run_tests(apk, scripts, isolated=False):
+def run_tests(apk, jobs, isolated=False, results=None):
+    """Runs JOBS, each a script of tools/ with its arguments, on one device. With RESULTS, other
+    devices run theirs at the same time: each job's output comes whole as it ends, and its name
+    and seconds go to RESULTS."""
     sys.path.insert(0, str(ROOT / 'tools'))
     from screenshots import (DATA, PACKAGE, EmulatorExited, adb, device, finish_setup, shell,
                              stop_device)
@@ -685,17 +708,30 @@ def run_tests(apk, scripts, isolated=False):
                 raise
             print('== install again: the emulator crashed', flush=True)
             restart()
-        for script in scripts:
-            print(f'== {script.name}', flush=True)
-            code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
+        for script, *args in jobs:
+            name = ' '.join([script, *args])
+            command = [sys.executable, str(ROOT / 'tools' / script), *args]
+
+            def run_job(title):
+                if results is None:
+                    print(f'== {title}', flush=True)
+                    return subprocess.run(command, env=tests_env).returncode
+                start = time.monotonic()
+                done = subprocess.run(command, env=tests_env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, errors='replace')
+                seconds = round(time.monotonic() - start)
+                print(f'== {title} ({seconds} s)\n{done.stdout}', end='', flush=True)
+                results.put((name, seconds))
+                return done.returncode
+
+            code = run_job(name)
             if code and emulator and exited(emulator):
                 # The emulator's qemu crashes now and then as Android ends an app's process, in
                 # every GPU mode. Read-only AVDs lose the install on restart.
-                print(f'== {script.name} again: the emulator crashed', flush=True)
                 restart()
-                code = subprocess.run([sys.executable, str(script)], env=tests_env).returncode
+                code = run_job(f'{name} again: the emulator crashed')
             if code:
-                failed.append(script.name)
+                failed.append(name)
     finally:
         try:
             stop_device(emulator)

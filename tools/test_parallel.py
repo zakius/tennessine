@@ -1,4 +1,4 @@
-"""Exercise both worker processes with stand-in scripts and no Android device."""
+"""Exercise the worker processes with stand-in scripts and no Android device."""
 import os
 from pathlib import Path
 import shutil
@@ -6,6 +6,70 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+# Each file name ends with the case, FAIL, as the cases share the folder.
+SCREENSHOTS = """
+from pathlib import Path
+import os
+import subprocess
+DATA = PACKAGE = 'dummy'
+class EmulatorExited(SystemExit): pass
+FAIL = os.environ['FAIL']
+crashed, polls, detached, exited, rebooted, installed = (
+    Path(f'{name}-{FAIL}') for name in
+    ('crashed', 'polls', 'detached', 'exited', 'rebooted', 'installed'))
+def mine():
+    return crashed.exists() and crashed.read_text() == os.environ['ANDROID_SERIAL']
+def adb(command, *args, **kwargs):
+    if command == 'devices' and mine():
+        # After a crash adb lists the emulator, offline, for a while.
+        if not polls.exists():
+            polls.touch()
+            return f'List of devices attached\\n{crashed.read_text()}\\toffline\\n'.encode()
+        detached.touch()
+        return b'List of devices attached\\n'
+    if command == 'install':
+        installed.open('a').write(os.environ['ANDROID_SERIAL'] + '\\n')
+def shell(cmd): return '33'
+def device(isolated, tmp):
+    assert isolated and Path(tmp).is_dir()
+    if mine():
+        assert detached.exists()
+    # 'crash-boot' crashes under a test, then as it boots again.
+    if not rebooted.exists() and (
+            FAIL == 'boot' and os.environ['ANDROID_SERIAL'] == 'emulator-5576'
+            or FAIL == 'crash-boot' and mine()):
+        crashed.write_text(os.environ['ANDROID_SERIAL'])
+        rebooted.touch()
+        raise EmulatorExited('the emulator exited before completing boot')
+    return Emulator()
+class Emulator:
+    # A crashed emulator's process is still there for a moment after adb lost the device.
+    def poll(self):
+        return 1 if mine() and exited.exists() else None
+    def wait(self, timeout):
+        if not mine():
+            raise subprocess.TimeoutExpired('emulator', timeout)
+        exited.touch()
+        return 1
+def finish_setup(): pass
+def stop_device(emulator): pass
+"""
+SCRIPT = """
+from pathlib import Path
+import os, sys
+RUNS = ('one', 'two')
+if __name__ == '__main__':
+    name, fail = ' '.join([Path(__file__).name, *sys.argv[1:]]), os.environ['FAIL']
+    Path(f'ran-{fail}').open('a').write(
+        f"{name},{os.environ['ANDROID_SERIAL']},{os.environ['DEVTOOLS_PORT']}\\n")
+    crashed = Path(f'crashed-{fail}')
+    if fail.startswith('crash') and name == 'traffic_test.py --run one' and not crashed.exists():
+        crashed.write_text(os.environ['ANDROID_SERIAL'])
+        sys.exit(1)
+    sys.exit(int(fail == name))
+"""
+JOBS = ['other_test.py', 'traffic_test.py --run one', 'traffic_test.py --run two']
 
 
 class StopDeviceTest(unittest.TestCase):
@@ -31,68 +95,21 @@ class ParallelTest(unittest.TestCase):
             tools.mkdir()
             shutil.copy(Path(__file__).resolve().parents[1] / 'tennessine.py', root)
             (root / 'dummy.apk').touch()
-            (tools / 'screenshots.py').write_text("""
-from pathlib import Path
-import os
-import subprocess
-DATA = PACKAGE = 'dummy'
-class EmulatorExited(SystemExit): pass
-FAIL = os.environ['FAIL']
-crashed, polls, detached, rebooted = (
-    Path(f'{name}-{FAIL}') for name in ('crashed', 'polls', 'detached', 'rebooted'))
-def adb(command, *args, **kwargs):
-    if command == 'devices' and crashed.exists():
-        # After a crash adb lists the emulator, offline, for a while.
-        polls.write_text(polls.read_text() + '.' if polls.exists() else '.')
-        if polls.read_text() == '.':
-            return b'List of devices attached\\nemulator-5576\\toffline\\n'
-        detached.touch()
-        return b'List of devices attached\\n'
-    if command == 'install':
-        Path(os.environ['ANDROID_SERIAL']).open('a').write('installed\\n')
-def shell(cmd): return '33'
-def device(isolated, tmp):
-    assert isolated and Path(tmp).is_dir()
-    if os.environ['ANDROID_SERIAL'] == 'emulator-5576':
-        if crashed.exists():
-            assert detached.exists()
-        # 'crash-boot' crashes under a test, then as it boots again.
-        if not rebooted.exists() and (FAIL == 'boot' or FAIL == 'crash-boot' and crashed.exists()):
-            crashed.touch()
-            rebooted.touch()
-            raise EmulatorExited('emulator-5576 exited before completing boot')
-    return Emulator()
-class Emulator:
-    # A crashed emulator's process is still there for a moment after adb lost the device.
-    def poll(self):
-        return 1 if Path('exited').exists() else None
-    def wait(self, timeout):
-        if os.environ['ANDROID_SERIAL'] != 'emulator-5576' or not crashed.exists():
-            raise subprocess.TimeoutExpired('emulator', timeout)
-        Path('exited').touch()
-        return 1
-def finish_setup(): pass
-def stop_device(emulator): pass
-""")
+            (tools / 'screenshots.py').write_text(SCREENSHOTS)
             for script in ('traffic_test.py', 'other_test.py'):
-                (tools / script).write_text("""
-from pathlib import Path
-import os, sys
-name = Path(__file__).name
-Path(name).write_text(os.environ['ANDROID_SERIAL'] + ' ' + os.environ['DEVTOOLS_PORT'])
-crashed = Path('crashed-' + os.environ['FAIL'])
-if os.environ['FAIL'].startswith('crash') and name == 'traffic_test.py' and not crashed.exists():
-    crashed.touch()
-    sys.exit(1)
-sys.exit(int(os.environ['FAIL'] == name))
-""")
-            for fail in ('', 'traffic_test.py', 'other_test.py', 'crash', 'boot', 'crash-boot'):
+                (tools / script).write_text(SCRIPT)
+            for fail in ('', *JOBS, 'crash', 'boot', 'crash-boot'):
                 with self.subTest(fail=fail):
                     result = subprocess.run([sys.executable, 'tennessine.py', 'test', '--parallel', 'dummy.apk'],
                                             cwd=root, env={**os.environ, 'HOME': tmp, 'FAIL': fail},
                                             text=True, capture_output=True, timeout=30)
-                    self.assertEqual(result.returncode, int(fail.endswith('.py')), result.stderr)
-                    self.assertEqual((root / 'traffic_test.py').read_text(), 'emulator-5576 9576')
-                    self.assertEqual((root / 'other_test.py').read_text(), 'emulator-5578 9578')
-            self.assertEqual((root / 'emulator-5576').read_text().count('installed'), 8)
-            self.assertEqual((root / 'emulator-5578').read_text().count('installed'), 6)
+                    self.assertEqual(result.returncode, int(fail in JOBS), result.stderr)
+                    ran = [line.split(',') for line in (root / f'ran-{fail}').read_text().splitlines()]
+                    # Every job once, and the crashed one again, on the same emulator.
+                    crashed = JOBS[1:2] if fail.startswith('crash') else []
+                    self.assertEqual(sorted(name for name, *_ in ran), sorted(JOBS + crashed))
+                    for _, serial, port in ran:
+                        self.assertEqual(int(port), int(serial.removeprefix('emulator-')) + 4000)
+                    # Each emulator has the APK, a crashed one once more.
+                    installed = (root / f'installed-{fail}').read_text().split()
+                    self.assertEqual(len(set(installed)) + len(crashed), len(installed))
