@@ -252,6 +252,18 @@ final class ContainerIcons {
                     + "c0.55,0,1.02,-0.19,1.41,-0.59ZM9,8h6V6c0,-0.83,-0.29,-1.54,-0.87,-2.12"
                     + "A2.9,2.9,0,0,0,12,3c-0.83,0,-1.54,0.29,-2.12,0.88A2.9,2.9,0,0,0,9,6Z"
                     + "M6,20V10Z"),
+        // oganesson's container_robot.icon. The eyes and the mouth run the other way round, which
+        // leaves them out of the head.
+        new Icon(
+                "robot",
+                16,
+                "M8,0.25a1.15,1.15,0,1,1,0,2.3a1.15,1.15,0,0,1,0,-2.3Z"
+                    + "M7.35,2.55h1.3v1.45h-1.3Z"
+                    + "M4.5,4h7a3,3,0,0,1,3,3v4.5a3,3,0,0,1,-3,3h-7a3,3,0,0,1,-3,-3V7"
+                    + "a3,3,0,0,1,3,-3Z"
+                    + "M5.2,6.3a1.5,1.5,0,1,0,0,3a1.5,1.5,0,0,0,0,-3Z"
+                    + "M10.8,6.3a1.5,1.5,0,1,0,0,3a1.5,1.5,0,0,0,0,-3Z"
+                    + "M6.2,11a0.7,0.7,0,0,0,0,1.4h3.6a0.7,0.7,0,0,0,0,-1.4Z"),
     };
 
     /** The icon names, in the order Settings offers them. */

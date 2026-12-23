@@ -5,8 +5,10 @@
 # Extensions from Opera's and Edge's add-on stores, and those that an
 # extension downloads. patches/tennessine/extensions-off-store-installs.patch
 # calls them from download_crx_util.cc and the browser's URL loader throttles.
+# Also dubna's firefox_xpi_platform.h: which Firefox add-ons install from a .xpi.
 source_set("off_store_installs") {
   sources = [
+    "firefox_android_listing.cc",
     "off_store_install_sources.cc",
     "off_store_install_sources.h",
     "opera_add_ons_user_agent.cc",
@@ -15,11 +17,14 @@ source_set("off_store_installs") {
   deps = [
     "//base",
     "//base/version_info",
+    "//chrome/app:generated_resources",
     "//components/download/public/common:public",
     "//components/embedder_support:user_agent",
     "//net",
     "//services/network/public/cpp",
+    "//services/network/public/mojom",
     "//third_party/blink/public/common",
+    "//ui/base",
     "//url",
   ]
 }

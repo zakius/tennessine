@@ -97,8 +97,8 @@ def certificate(directory):
     return base64.b64encode(hashlib.sha256(der).digest()).decode()
 
 
-def serve(directory):
-    server = Server(('127.0.0.1', 0), Handler)
+def serve(directory, handler=Handler):
+    server = Server(('127.0.0.1', 0), handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(directory / 'cert.pem', directory / 'key.pem')
     # Handler.setup() does each handshake, so that a slow client doesn't hold

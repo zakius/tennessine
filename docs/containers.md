@@ -20,9 +20,11 @@ A link a container tab opens stays in the container: in the same tab, with Open 
 
 Sites in a container can show notifications, and a tap on one goes to the container's page or service worker. They can't subscribe to push messages: Chromium delivers those to the site outside containers, so the subscription fails with "push service not available" (dubna's `containers.patch`).
 
-Deleting a container closes its tabs, without undo, and forgets its closed tabs. Its cookies and site data are deleted then. A temporary container's data is deleted once no tab or closed tab uses it, checked at each start and after a container is deleted. When Firefox Sync deletes a container that has tabs or data here, a dialog asks whether to delete it here too, which closes its tabs and deletes its data, or keep it, which syncs it back to the other devices. Until you choose, its tabs and data stay; dismissing the dialog asks again at the next start.
+Deleting a container closes its tabs, those not loaded since a restart too, without undo, and forgets its closed tabs. Its cookies and site data are deleted then. A temporary container's data is deleted once no tab or closed tab uses it, checked at each start and after a container is deleted. When Firefox Sync deletes a container that has tabs or data here, a dialog asks whether to delete it here too, which closes its tabs and deletes its data, or keep it, which syncs it back to the other devices. Until you choose, its tabs and data stay; dismissing the dialog asks again at the next start.
 
 Traffic Control: sites that match a rule open in its container, whichever tab they start in. A navigation that a rule sends elsewhere stops, and its page opens in a new tab beside its tab in the rule's container; the tab it started in closes when it was an empty new tab. In a custom tab or a web app, which have no tabs beside them, the page opens in the browser, where the rule moves it again.
+
+Firefox's Multi-Account Containers installs from its page on addons.mozilla.org or its `.xpi`. It works on these containers and rules, not on its own: a container made, changed or deleted in its popup is the one in Settings, and **Always open this site in** adds a Traffic Control rule. Its shortcuts and its items in the menus of tabs and bookmarks have no place on Android.
 
 ## How it works
 
@@ -34,6 +36,7 @@ A tab stays in the storage partition its WebContents is created in (dubna's `con
 | A link opened with Open in new window or Open in other window | The new window's tab model doesn't have the link's tab, so `ChromeTabCreator` asks `Containers.createForOtherWindow()`, which finds the tab the intent names in any window and takes its container. |
 | A window a page opens (`target=_blank`, `window.open`) | Content, as on the desktop: the opener's SiteInstance, or dubna's `web_contents_impl.cc` hook without an opener. A blocked popup allowed later is a tab Java creates, with its opener tab as parent. |
 | A tab `Navigate()` opens from another tab (an extension's `tabs.create`) | `browser_navigator_android.cc` gives it the source tab's container (dubna's `InheritContainer()`). |
+| A tab a Firefox add-on opens with a `cookieStoreId` | dubna's `firefox_container_tab.cc` creates the WebContents in that container and gives it to `Navigate()`, which adds it to the tab model as it is. |
 | Open in container, Traffic Control | `containers_android.cc` creates the WebContents with `SiteInstanceIn()` and hands it to the tab model (`TabModel::CreateTab()`). |
 | A tab restored after a restart | `WebContentsState::RestoreContentsFromByteBuffer()` asks `SiteInstanceToRestore()`: the tab state saves each page's container as the page's extended info, as desktop sessions do. |
 | A closed tab reopened (Recent tabs) | `AndroidLiveTabContext::AddRestoredTab()` and `SessionRestore::RestoreForeignSessionTab()` ask `SiteInstanceToRestore()`. |

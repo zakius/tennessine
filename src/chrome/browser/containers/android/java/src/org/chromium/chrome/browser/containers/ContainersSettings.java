@@ -11,6 +11,7 @@ import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
+import android.view.View;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -47,10 +48,11 @@ import java.util.UUID;
 public class ContainersSettings extends ChromeBaseSettingsFragment {
     /** Firefox's color names (dubna's container.h), in its order. */
     private static final String[] COLORS = {
-        "blue", "turquoise", "green", "yellow", "orange", "red", "pink", "purple", "toolbar"
+        "blue", "turquoise", "green", "yellow", "orange", "red", "pink", "purple", "violet",
+        "toolbar"
     };
 
-    /** The icon choices' view ids, after the colors' (1 to 9). */
+    /** The icon choices' view ids, after the colors' (1 to 10). */
     private static final int ICON_ID_BASE = 100;
 
     /** A rule's container that no longer exists, as after a sync deleted it. */
@@ -298,18 +300,16 @@ public class ContainersSettings extends ChromeBaseSettingsFragment {
         ScrollView scroll = new ScrollView(context);
         scroll.addView(layout);
 
+        // A color or an icon that isn't among the choices, as an add-on or sync can set, checks
+        // none, and stays unless the user picks another.
         String color = edited != null ? edited.color : COLORS[0];
-        int checked = 0;
         for (int i = 0; i < COLORS.length; i++) {
-            if (COLORS[i].equals(color)) checked = i;
+            if (COLORS[i].equals(color)) colors.check(i + 1);
         }
-        colors.check(checked + 1);
         String icon = edited != null ? edited.icon : "circle";
-        int checkedIcon = 0;
         for (int i = 0; i < icons.length; i++) {
-            if (icons[i].equals(icon)) checkedIcon = i;
+            if (icons[i].equals(icon)) iconGroup.check(ICON_ID_BASE + i);
         }
-        iconGroup.check(ICON_ID_BASE + checkedIcon);
         if (edited != null) name.setText(edited.name);
 
         AlertDialog.Builder builder =
@@ -330,13 +330,17 @@ public class ContainersSettings extends ChromeBaseSettingsFragment {
                                                 name.setError("Enter a name");
                                                 return;
                                             }
-                                            String newColor =
-                                                    COLORS[colors.getCheckedRadioButtonId() - 1];
-                                            int iconIndex =
-                                                    iconGroup.getCheckedRadioButtonId()
-                                                            - ICON_ID_BASE;
+                                            int colorId = colors.getCheckedRadioButtonId();
+                                            int iconId = iconGroup.getCheckedRadioButtonId();
                                             saveContainer(
-                                                    edited, text, newColor, icons[iconIndex]);
+                                                    edited,
+                                                    text,
+                                                    colorId == View.NO_ID
+                                                            ? color
+                                                            : COLORS[colorId - 1],
+                                                    iconId == View.NO_ID
+                                                            ? icon
+                                                            : icons[iconId - ICON_ID_BASE]);
                                             dialog.dismiss();
                                         }));
         dialog.show();

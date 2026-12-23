@@ -401,16 +401,19 @@ public final class ContainersBridge {
             for (int i = 0; i < tabs.getCount(); i++) {
                 Tab tab = tabs.getTabAt(i);
                 if (tab == null || tab.isDestroyed()) continue;
-                WebContents contents = tab.getWebContents();
-                WebContentsState state = tab.getWebContentsState();
-                String container =
-                        contents != null
-                                ? containerOf(contents)
-                                : state != null ? containerOfState(state) : "";
-                if (container.equals(id)) count++;
+                if (containerOfTab(tab).equals(id)) count++;
             }
         }
         return count;
+    }
+
+    /** The container of {@code tab}, loaded or not, or "". */
+    @CalledByNative
+    private static @JniType("std::string") String containerOfTab(Tab tab) {
+        WebContents contents = tab.getWebContents();
+        if (contents != null) return containerOf(contents);
+        WebContentsState state = tab.getWebContentsState();
+        return state != null ? containerOfState(state) : "";
     }
 
     /** Opens {@code url} in a new tab of the browser, out of a custom tab or a web app. */
