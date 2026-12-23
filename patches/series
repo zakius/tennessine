@@ -75,6 +75,8 @@ dubna/patches/ublock-buffer-growth.patch
 dubna/patches/ublock-empty-updates.patch
 # Its WebAssembly runs as in Firefox, from dubna.
 dubna/patches/ublock-wasm.patch
+# Its HTML and response body filters (##^ and replace=) work as in Firefox, from dubna.
+dubna/patches/ublock-html-filtering.patch
 # chrome.storage.local writes with unlimitedStorage don't count all that is stored first (uBO's
 # first write at each start did, over its 70 MB), from dubna.
 dubna/patches/unlimited-storage-quota.patch
