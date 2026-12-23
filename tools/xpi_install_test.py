@@ -18,9 +18,11 @@ accepts the prompt, whose warning says that Mozilla hasn't checked it
 and the one without a Gecko ID is signed as AMO signs one (zakius/dubna#219),
 by a test root that the browser trusts with
 --firefox-add-ons-signature-root in its command line, which a userdebug
-build, as the emulator's, reads; the test removes it at the end. With APK, it
-first installs that build over the installed one (an x86_64 build for the
-emulator: ./tennessine.py build x64).
+build, as the emulator's, reads; the test removes it at the end.
+addons.mozilla.org doesn't know these add-ons, so each manifest with a Gecko ID
+has the gecko_android key; xpi_android_listing_test.py tests that rule. With
+APK, it first installs that build over the installed one (an x86_64 build for
+the emulator: ./tennessine.py build x64).
 
 Usage: tools/xpi_install_test.py [--repeat N] [APK]
   N: the runs, 2 by default, so that one meets a file of the .xpi's name
@@ -109,9 +111,10 @@ def amo_signed(files, signer_id, root):
             'META-INF/mozilla.rsa': rsa}
 
 
-def xpi(root, broken=False, gecko_id=GECKO_ID, signed=True):
+def xpi(root, broken=False, gecko_id=GECKO_ID, signed=True, gecko_android=True):
     """A test .xpi, signed by ROOT for its Gecko ID unless not SIGNED;
-    without a Gecko ID, unsigned."""
+    without a Gecko ID, unsigned. Its manifest has Firefox for Android's key
+    unless not GECKO_ANDROID."""
     manifest = {
         'manifest_version': 2,
         'name': NAME,
@@ -121,6 +124,8 @@ def xpi(root, broken=False, gecko_id=GECKO_ID, signed=True):
         'icons': {'48': 'icon.svg', '96': 'icon.svg'},
         'browser_action': {'default_icon': {'48': 'icon.svg'}},
     }
+    if gecko_android:
+        manifest['browser_specific_settings']['gecko_android'] = {}
     if broken:
         del manifest['name']
     if not gecko_id:
@@ -244,10 +249,27 @@ def tap_link(url):
     shell(f'input tap {width // 2} {height // 2}')
 
 
-def run_broken(port, page, error):
+def write_page(folder, link):
+    """The page for tap_link() to the .xpi named LINK, beside it in FOLDER."""
+    Path(folder, link).with_suffix('.html').write_text(
+        '<!doctype html><meta name="viewport" content="width=device-width">'
+        f'<a href="{link}" style="position:fixed;inset:0">Install {link}</a>')
+
+
+def clear_downloads(names):
+    """Deletes the downloads whose names start with one of NAMES. Through
+    MediaStore, which keeps its row of a file removed beside it: a later
+    download given that name then can't be published there, so the browser
+    can't open it, and no prompt comes."""
+    where = ' OR '.join(f"_display_name LIKE '{name}%.xpi'" for name in names)
+    shell(f'content delete --uri content://media/external/downloads --where "{where}"')
+    shell('rm -f ' + ' '.join(f'{DOWNLOADS}/{name}*.xpi' for name in names))
+
+
+def run_broken(url, error):
     """A .xpi that can't install says why in a message on the tab. It may wait
     behind the download's own message."""
-    tap_link(f'http://localhost:{port}/{page}')
+    tap_link(url)
     wait_for(lambda: shows_text(error), 60, 'the install error')
 
 
@@ -255,7 +277,7 @@ def run_once(port, addon_id, again):
     uninstall(addon_id)
     before = downloaded()
     assert bool(before) == again, f'earlier downloads: {sorted(before)}'
-    tap_link(f'http://localhost:{port}/')
+    tap_link(f'http://localhost:{port}/test.html')
     wait_for(lambda: tap_text(r'Add extension'), 30, 'the install prompt')
     target = wait_for(lambda: background(addon_id), 30, 'the add-on to start')
     # The page is listed before its script runs.
@@ -272,11 +294,11 @@ def run_once(port, addon_id, again):
     uninstall(addon_id)
 
 
-def run_unsigned(port, addon_id):
+def run_unsigned(url, addon_id):
     """An unsigned .xpi installs once the prompt, with its warning, is
     accepted."""
     uninstall(addon_id)
-    tap_link(f'http://localhost:{port}/unsigned.html')
+    tap_link(url)
     wait_for(lambda: shows_text(UNSIGNED_WARNING), 30, 'the warning in the install prompt')
     wait_for(lambda: tap_text(r'Add extension'), 30, 'the install prompt')
     target = wait_for(lambda: background(addon_id), 30, 'the add-on to start')
@@ -305,11 +327,9 @@ def main():
         Path(tmp, 'no-id.xpi').write_bytes(xpi(root, gecko_id=None))
         Path(tmp, 'unsigned.xpi').write_bytes(
             xpi(root, gecko_id=UNSIGNED_GECKO_ID, signed=False))
-        for page, link in (('index.html', 'test.xpi'), ('broken.html', 'broken.xpi'),
-                           ('no-id.html', 'no-id.xpi'), ('unsigned.html', 'unsigned.xpi')):
-            Path(tmp, page).write_text(
-                '<!doctype html><meta name="viewport" content="width=device-width">'
-                f'<a href="{link}" style="position:fixed;inset:0">Install {link}</a>')
+        names = ('test', 'broken', 'no-id', 'unsigned')
+        for name in names:
+            write_page(tmp, f'{name}.xpi')
         server = serve(tmp)
         port = server.server_address[1]
         adb('reverse', f'tcp:{port}', f'tcp:{port}')
@@ -322,14 +342,8 @@ def main():
         shell(f'am force-stop {PACKAGE}')
         addon_id = extension_id(GECKO_ID)
         # Once: each later run downloads the .xpi again, over a file of its
-        # name, which takes a new one. Through MediaStore, which keeps its row
-        # of a file removed beside it: a later download given that name then
-        # can't be published there, so the browser can't open it, and no
-        # prompt comes.
-        names = ('test', 'broken', 'no-id', 'unsigned')
-        where = ' OR '.join(f"_display_name LIKE '{name}%.xpi'" for name in names)
-        shell(f'content delete --uri content://media/external/downloads --where "{where}"')
-        shell('rm -f ' + ' '.join(f'{DOWNLOADS}/{name}*.xpi' for name in names))
+        # name, which takes a new one.
+        clear_downloads(names)
         failures = 0
         try:
             for run in range(1, args.repeat + 1):
@@ -342,13 +356,14 @@ def main():
             for name, page, text in (('broken', 'broken.html', BROKEN_ERROR),
                                      ('no Gecko ID', 'no-id.html', NO_GECKO_ID_ERROR)):
                 try:
-                    run_broken(port, page, text)
+                    run_broken(f'http://localhost:{port}/{page}', text)
                     print(f'{name} .xpi pass')
                 except AssertionError as error:
                     failures += 1
                     print(f'{name} .xpi FAIL: {error}')
             try:
-                run_unsigned(port, extension_id(UNSIGNED_GECKO_ID))
+                run_unsigned(f'http://localhost:{port}/unsigned.html',
+                             extension_id(UNSIGNED_GECKO_ID))
                 print('unsigned .xpi pass')
             except AssertionError as error:
                 failures += 1
