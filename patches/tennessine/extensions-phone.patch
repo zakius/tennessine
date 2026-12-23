@@ -246,7 +246,16 @@
              // Handle cancellation of a pending popup.
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionPopup.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionPopup.java
-@@ -33,11 +33,14 @@
+@@ -16,6 +16,8 @@
+ 
+ import org.chromium.base.Callback;
+ import org.chromium.base.lifetime.Destroyable;
++import org.chromium.base.task.PostTask;
++import org.chromium.base.task.TaskTraits;
+ import org.chromium.base.version_info.VersionInfo;
+ import org.chromium.build.NullUtil;
+ import org.chromium.build.annotations.NullMarked;
+@@ -33,11 +35,14 @@
  import org.chromium.content_public.browser.WebContents;
  import org.chromium.content_public.browser.selection.SelectionDropdownMenuDelegate;
  import org.chromium.ui.base.ActivityWindowAndroid;
@@ -261,7 +270,16 @@
  import org.chromium.ui.widget.AnchoredPopupWindow;
  import org.chromium.ui.widget.ViewRectProvider;
  
-@@ -73,6 +76,10 @@
+@@ -54,6 +59,8 @@
+  */
+ @NullMarked
+ class ExtensionActionPopup implements Destroyable {
++    // tennessine: how long a page that closed its popup goes on without it.
++    private static final int CLOSED_PAGE_LIFETIME_MS = 500;
+ 
+     /** The activity to use for creating views. */
+     private final Activity mActivity;
+@@ -73,6 +80,13 @@
      /** The window of the popup. */
      private final ActivityWindowAndroid mPopupWindowAndroid;
  
@@ -269,10 +287,13 @@
 +    // extension_action_popup_contents.cc then leaves the page's size to it.
 +    private final boolean mFillsWindow = !DeviceFormFactor.isTablet();
 +
++    // tennessine: whether the page closed the popup itself, with window.close().
++    private boolean mClosedByPage;
++
      /** The content view of the popup. */
      private final ContentView mContentView;
  
-@@ -130,6 +137,14 @@
+@@ -130,6 +144,14 @@
                      public @Nullable ModalDialogManager getModalDialogManager() {
                          return windowAndroid.getModalDialogManager();
                      }
@@ -287,7 +308,7 @@
                  };
  
          mThinWebView =
-@@ -157,7 +172,7 @@
+@@ -157,7 +179,7 @@
                                  activity.getWindow().getDecorView(),
                                  new ColorDrawable(Color.WHITE),
                                  () -> mThinWebView.getView(),
@@ -296,7 +317,7 @@
                          .setHorizontalOverlapAnchor(true)
                          // The popup should close on focus loss only if it's not being inspected.
                          // Otherwise, opening the devtools window would automatically close the
-@@ -177,6 +192,11 @@
+@@ -177,6 +199,11 @@
                          .setFocusable(!inspectWithDevTools)
                          .build();
  
@@ -308,7 +329,25 @@
          mTabModelSelector = tabModelSelector;
          mCurrentTabObserver =
                  tab -> {
-@@ -220,6 +240,7 @@
+@@ -199,7 +226,16 @@
+         mPopupWindow.dismiss();
+         mThinWebView.destroy();
+         mPopupWindowAndroid.destroy();
+-        mContents.destroy();
++        mContents.setDelegate(null);
++        if (mClosedByPage) {
++            // tennessine: add-ons ask the browser for something, call window.close() and only
++            // then send a message with the answer (Multi-Account Containers' "Always Open This
++            // Site in..."). Firefox's and desktop Chromium's popups live long enough for that.
++            PostTask.postDelayedTask(
++                    TaskTraits.UI_DEFAULT, mContents::destroy, CLOSED_PAGE_LIFETIME_MS);
++        } else {
++            mContents.destroy();
++        }
+     }
+ 
+     /** Returns the ID of the extension action this popup represents. */
+@@ -220,6 +256,7 @@
      private class ContentsDelegate implements ExtensionActionPopupContents.Delegate {
          @Override
          public void resizeDueToAutoResize(int width, int height) {
@@ -316,7 +355,12 @@
              if (Build.VERSION.SDK_INT >= 34) {
                  // Disable transition animations for the popup window. On Android, {@link
                  // onLoaded()} is called first, and then {@link resizeDueToAutoResize()} is called.
-@@ -264,6 +285,22 @@
+@@ -260,10 +297,27 @@
+ 
+         @Override
+         public void onClose() {
++            mClosedByPage = true;
+             mPopupWindow.dismiss();
          }
      }
  
