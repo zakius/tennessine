@@ -190,11 +190,13 @@ void AskToDeleteSyncedContainer(Profile* profile,
 }
 
 void CloseTabsInContainer(Profile* profile, const std::string& id) {
+  JNIEnv* env = AttachCurrentThread();
   for (TabModel* model : ModelsOf(profile)) {
     // Backwards: closing a tab moves the ones after it.
     for (int i = model->GetTabCount() - 1; i >= 0; --i) {
-      content::WebContents* contents = model->GetWebContentsAt(i);
-      if (contents && ContainerIdOf(contents) == id) {
+      TabAndroid* tab = model->GetTabAt(i);
+      if (tab && Java_ContainersBridge_containerOfTab(
+                     env, tab->GetJavaObject()) == id) {
         model->CloseTabAt(i);
       }
     }
