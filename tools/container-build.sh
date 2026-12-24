@@ -19,6 +19,9 @@ step() { echo "[$(date +%T)] $*"; }
 [ -d depot_tools ] || git clone -q --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git
 [ -f depot_tools/python3_bin_reldir.txt ] || (cd depot_tools && ./ensure_bootstrap)
 export PATH="$PWD/depot_tools:$PATH"
+# vpython's environments (gclient's hooks use them) stay with the tree: in the home folder they
+# would go with the container, and each prepare would install them again.
+export VPYTHON_VIRTUALENV_ROOT=/build/vpython-root
 
 # Deflates compressed APK entries (native libs included) at level $3 (default 9; 11 is Zopfli),
 # zipaligns for stored entries, and signs with the release keystore mounted at /keys.
