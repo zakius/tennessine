@@ -111,14 +111,16 @@ def amo_signed(files, signer_id, root):
             'META-INF/mozilla.rsa': rsa}
 
 
-def xpi(root, broken=False, gecko_id=GECKO_ID, signed=True, gecko_android=True):
+def xpi(root, broken=False, gecko_id=GECKO_ID, signed=True, gecko_android=True, version='1.0',
+        permissions=()):
     """A test .xpi, signed by ROOT for its Gecko ID unless not SIGNED;
     without a Gecko ID, unsigned. Its manifest has Firefox for Android's key
     unless not GECKO_ANDROID."""
     manifest = {
         'manifest_version': 2,
         'name': NAME,
-        'version': '1.0',
+        'version': version,
+        'permissions': list(permissions),
         'browser_specific_settings': {'gecko': {'id': gecko_id}},
         'background': {'scripts': ['background.js']},
         'icons': {'48': 'icon.svg', '96': 'icon.svg'},

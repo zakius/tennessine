@@ -1,0 +1,32 @@
+# A permissions prompt that closes without an answer, as when its page goes away, isn't a Deny: an
+# add-on's update that needs new permissions is offered again (dubna's
+# firefox_update_notice_android.h). An extension that asks for permissions gets the same no.
+# Our own code, written for tennessine.
+--- a/chrome/browser/ui/android/extensions/extension_install_dialog_view_android.cc
++++ b/chrome/browser/ui/android/extensions/extension_install_dialog_view_android.cc
+@@ -116,14 +116,23 @@
+ }
+ 
+ void ExtensionInstallDialogViewAndroid::OnDialogCanceled() {
+-  OnDialogDismissed();
++  // tennessine: a tap on the prompt's own button.
++  prompt_->OnDialogCanceled();
++  std::move(done_callback_)
++      .Run(ExtensionInstallPrompt::DoneCallbackPayload(
++          ExtensionInstallPrompt::Result::USER_CANCELED));
+ }
+ 
+ void ExtensionInstallDialogViewAndroid::OnDialogDismissed() {
+   prompt_->OnDialogCanceled();
++  // tennessine: closed without an answer. Only an add-on's update tells it from
++  // Deny (dubna's firefox_update_notice_android.h).
++  const bool asks_permissions =
++      prompt_->type() == InstallPromptData::PERMISSIONS_PROMPT;
+   std::move(done_callback_)
+       .Run(ExtensionInstallPrompt::DoneCallbackPayload(
+-          ExtensionInstallPrompt::Result::USER_CANCELED));
++          asks_permissions ? ExtensionInstallPrompt::Result::ABORTED
++                           : ExtensionInstallPrompt::Result::USER_CANCELED));
+ }
+ 
+ void ExtensionInstallDialogViewAndroid::OnStoreLinkClicked(
