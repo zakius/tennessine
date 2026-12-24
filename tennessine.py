@@ -559,6 +559,8 @@ def purge_cloudflare(host):
 EMULATORS = 6
 # How long each job of test --parallel took last, to start the longest first.
 TEST_TIMES = ROOT / 'work/test-times.json'
+# The device's log after each test that failed, until the same test fails again.
+TEST_LOGS = ROOT / 'work/test-failures'
 
 
 def test_worker(apk, port, jobs, results):
@@ -732,6 +734,15 @@ def run_tests(apk, jobs, isolated=False, results=None):
                 code = run_job(f'{name} again: the emulator crashed')
             if code:
                 failed.append(name)
+                # The emulator goes away with its log, which says what a test's output can't: a
+                # crash, a dialog over the browser, a request that never left.
+                log = TEST_LOGS / f'{name.replace(" ", "-")}.logcat'
+                log.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    log.write_bytes(adb('logcat', '-d', '-b', 'all', timeout=60))
+                    print(f'== the log of {name}: {log}', flush=True)
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                    print(f'== no log of {name}: {error}', flush=True)
     finally:
         try:
             stop_device(emulator)
