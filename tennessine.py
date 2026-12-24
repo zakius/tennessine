@@ -41,7 +41,7 @@ test [APK]           the emulator tests, tools/*_test.py, on the emulator
                      with APK installed first, default the local build's x86_64 APK (build
                      x64): the emulator's ARM translation crashes arm64 Chromium. Exits 1
                      when any test fails. With --parallel, on EMULATORS emulators at once.
-version-code         prints the versionCode a build of the checkout's commit has.
+version-code         prints the versionCode an arm64 build of the checkout's commit has.
 
 LICENSING: GPL-3.0 (LICENSE). Chromium (BSD) with Helium's core patches (GPL-3.0; the
 ungoogled-chromium and inox ones BSD, the Bromite one GPL-3.0), our own code (GPL-2.0-or-later
@@ -339,6 +339,12 @@ def version_code():
     return 1000000000 + (time - 1767225600) // 60
 
 
+# The x64 APK's versionCode: it only goes on emulators, where every build may have the same one,
+# and each new code makes R8 and packaging run again. Above every commit's code, so it installs
+# over the x64 APKs that had those.
+X64_VERSION_CODE = 2000000000
+
+
 def build(mode, release):
     # One tree for both APKs, moved forward to each new Chromium: out/Default for arm64,
     # out/x64 for the emulator's x86_64.
@@ -382,7 +388,7 @@ def build(mode, release):
                          '-e', f'PREPARE={"1" if prepare else ""}',
                          '-e', f'RELEASE={"1" if release else ""}',
                          '-e', f'VERSION={chromium_version()}',
-                         '-e', f'VERSION_CODE={version_code()}',
+                         '-e', f'VERSION_CODE={X64_VERSION_CODE if mode == "x64" else version_code()}',
                          # A job per CPU of the machine: the system limits the containers'
                          # CPUs by the time of day, and a build that starts under the
                          # daytime limit then still fills every CPU at night.

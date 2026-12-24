@@ -69,7 +69,7 @@ The APKs go to `work/build/tennessine/chromium/src/out/release/`. `tools/xpi_ins
 
 Builds stay incremental, in one tree for both APKs (`work/build`), moved forward to each new Chromium: arm64 compiles in `out/Default`, x86_64 in `out/x64`. The tree is prepared again only when something preparing reads has changed (`build_inputs` in `tennessine.py`, recorded in `work/build/prepared.json`); a change to `src/` alone, other than its strings, is copied into the tree. gclient syncs again only when the Chromium version, `DEPS` or `.gclient` change. Preparing the tree again gives each file whose content is what its last build compiled its old time back (`tools/keep_mtimes.py`), so a patch edit recompiles only what it changes. Within a milestone the arm64 build keeps the PGO profile of the milestone's first build (`pinned_pgo_profile` in `tools/container-build.sh`, a copy in `out/pgo`): Chromium ships a new profile with each release, and every compile reads it. `post-sync.sh` takes `v8-version.h` out of `v8.h`, so a new V8 patch level recompiles only the few files that read it. The build log has the time each step starts.
 
-Each build's versionCode is 10^9 plus the minutes from 2026-01-01 to its commit's time (`version_code` in `tennessine.py`). Each commit's APK therefore updates the last one, and the release of a commit already built for development compiles nothing again.
+Each arm64 build's versionCode is 10^9 plus the minutes from 2026-01-01 to its commit's time (`version_code` in `tennessine.py`). Each commit's APK therefore updates the last one, and the release of a commit already built for development compiles nothing again. The x86_64 APK, for the emulator only, always has the same one.
 
 ## Updating
 
