@@ -34,7 +34,7 @@ import urllib.request
 from pathlib import Path
 
 from screenshots import DATA, DEVTOOLS_PORT, PACKAGE, Devtools, adb, shell, tap
-from xpi_install_test import targets, wait_for
+from xpi_install_test import targets, wait_for, wait_loaded
 
 AMO = 'addons.mozilla.org'
 OTHER = 'example.com'
@@ -159,8 +159,7 @@ def check(server, url, expected, what):
     and navigator.userAgent match EXPECTED, a string or a pattern."""
     target = wait_for(lambda: page(url), 30, url)
     session = Devtools(target['webSocketDebuggerUrl'])
-    wait_for(lambda: session.call('Runtime.evaluate', expression='document.readyState')
-             ['result']['value'] == 'complete', 30, f'{url} to load')
+    wait_loaded(session, url)
     script = session.call('Runtime.evaluate', expression='navigator.userAgent')['result']['value']
     session.close()
     # Every load: a page that loads with the wrong user agent and again with

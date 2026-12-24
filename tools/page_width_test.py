@@ -61,7 +61,7 @@ import time
 from pathlib import Path
 
 from screenshots import PACKAGE, Devtools, adb, shell
-from xpi_install_test import COMMAND_LINE, targets, wait_for
+from xpi_install_test import COMMAND_LINE, targets, wait_for, wait_loaded
 
 # The page and the iframe's page both have the media queries and measure(),
 # what the test reads.
@@ -155,8 +155,7 @@ def open_page(url):
                                     if t['type'] == 'page' and t['url'] == url), None),
                       60, url)
     session = Devtools(target['webSocketDebuggerUrl'])
-    wait_for(lambda: session.call('Runtime.evaluate', expression='document.readyState')
-             ['result']['value'] == 'complete', 30, f'{url} to load')
+    wait_loaded(session, url)
     time.sleep(2)  # the browser's toolbar and the first layout
     return session
 

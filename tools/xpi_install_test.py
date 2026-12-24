@@ -188,6 +188,20 @@ def wait_for(check, timeout, what, slow_start=SLOW_START):
     raise AssertionError(f'timed out after {timeout + slow_start}s waiting for {what}')
 
 
+def wait_loaded(session, url):
+    """Waits until the tab of SESSION has loaded URL. targets() lists a URL as soon as its
+    navigation starts, while the tab still holds the document before it (about:blank in a new
+    tab), which is complete too."""
+    def loaded():
+        try:
+            result = session.call('Runtime.evaluate', returnByValue=True,
+                                  expression='[location.href, document.readyState]')
+        except SystemExit:  # Devtools.call's exit on an error: a document that went away
+            return False
+        return result['result'].get('value') == [url, 'complete']
+    wait_for(loaded, 30, f'{url} to load')
+
+
 def background(addon_id):
     prefix = f'chrome-extension://{addon_id}/'
     return next((t for t in targets() if t['url'].startswith(prefix)), None)
