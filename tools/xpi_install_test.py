@@ -254,10 +254,12 @@ def downloaded():
 
 def tap_link(url):
     """Opens the page at URL in a new tab and taps its link, which fills the page."""
-    earlier = {t['id'] for t in targets()}  # one of them may show URL too
-    shell(f'am start -a android.intent.action.VIEW -d {url} {PACKAGE}')
-    target = wait_for(lambda: next((t for t in targets() if t['type'] == 'page'
-                                    and t['url'] == url and t['id'] not in earlier), None),
+    # An earlier tab, or one restored from the last run, may have the URL. The server doesn't
+    # get the fragment.
+    url = f'{url}#{time.monotonic_ns()}'
+    shell(f"am start -a android.intent.action.VIEW -d '{url}' {PACKAGE}")
+    target = wait_for(lambda: next((t for t in targets()
+                                    if t['type'] == 'page' and t['url'] == url), None),
                       30, 'the test page')
     session = Devtools(target['webSocketDebuggerUrl'])
     wait_loaded(session, url)
