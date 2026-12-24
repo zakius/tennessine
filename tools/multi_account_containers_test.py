@@ -11,7 +11,8 @@ The test installs the add-on from that page and opens its popup from the
 extensions menu each time. The popup lists the browser's containers; one made
 there shows in Settings > Containers and opens a new tab; Reopen this site in
 opens the page in it, beside the page; Always open this site in adds a Traffic
-Control rule, which Settings shows and which sends the site to the container;
+Control rule, which Settings shows and which sends the site to the container,
+as "Desktop site" there when that is on;
 and the container deleted there is gone from Settings, with its tabs. The test
 uninstalls the add-on, and removes its rule, its container and the command
 line at the end. With APK, it first installs that build over the installed one
@@ -29,7 +30,8 @@ import urllib.request
 from pathlib import Path
 
 import amo_user_agent_test
-from amo_user_agent_test import AMO, COMMAND_LINE, OTHER, certificate
+from amo_user_agent_test import (AMO, COMMAND_LINE, DESKTOP_UA, OTHER, SITES, certificate,
+                                 set_desktop_site)
 from extensions_test import evaluate
 from screenshots import PACKAGE, SETTINGS, adb, shell, tap
 from xpi_install_test import (clear_downloads, extension_id, shows_text, tap_link, tap_text,
@@ -52,11 +54,13 @@ WORK = 'firefox-container-2'
 
 class Sites(amo_user_agent_test.Handler):
     xpi = b''
+    user_agents = {}  # of each path's requests
 
     def do_GET(self):
         if self.path.endswith('.xpi'):
             self.send('application/x-xpinstall', self.xpi)
             return
+        self.user_agents.setdefault(self.path, []).append(self.headers['User-Agent'])
         body = '<!doctype html><meta name="viewport" content="width=device-width">'
         if self.headers['Host'] != AMO:
             body += f'<title>{self.path}</title>{self.path}'
@@ -235,6 +239,9 @@ def test_always_open():
     # A link from another app starts outside containers; the rule moves it.
     shown = open_page('/after')
     assert shown['cookieStoreId'] == WORK, shown['cookieStoreId']
+    user_agents = Sites.user_agents['/after']
+    assert all(DESKTOP_UA.fullmatch(ua) for ua in user_agents), \
+        f'"Desktop site" is on, and the page was asked for as {user_agents}'
 
 
 def test_delete():
@@ -287,8 +294,8 @@ def main():
             f'_ --host-resolver-rules="{rules}" --ignore-certificate-errors-spki-list={spki}\n')
         adb('push', str(Path(keys, 'command-line')), COMMAND_LINE)
         shell(f'chmod 644 {COMMAND_LINE}')
-        # Its next start reads the command line.
-        shell(f'am force-stop {PACKAGE}')
+        # Stops the browser; its next start reads the command line.
+        set_desktop_site({site: {'setting': 1} for site in SITES})
         clear_downloads([XPI])
         try:
             for test in (test_install, test_new_container, test_new_tab, test_reopen,
@@ -301,8 +308,10 @@ def main():
             print(f'{failure} FAIL: {error}')
         finally:
             shell(f'rm -f {COMMAND_LINE}')
-            clean_up()
-            shell(f'am force-stop {PACKAGE}')
+            try:
+                clean_up()
+            finally:
+                set_desktop_site({})
             clear_downloads([XPI])
             adb('reverse', '--remove', f'tcp:{port}')
             server.shutdown()
