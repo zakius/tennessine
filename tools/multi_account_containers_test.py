@@ -33,7 +33,7 @@ from amo_user_agent_test import AMO, COMMAND_LINE, OTHER, certificate
 from extensions_test import evaluate
 from screenshots import PACKAGE, SETTINGS, adb, shell, tap
 from xpi_install_test import (clear_downloads, extension_id, shows_text, tap_link, tap_text,
-                              targets, uninstall, wait_for)
+                              targets, uninstall, wait_for, wait_uninstalled)
 
 GECKO_ID = '@testpilot-containers'
 ADDON_ID = extension_id(GECKO_ID)
@@ -262,12 +262,15 @@ def clean_up():
                   '.then(found => Promise.all(found.map(container =>'
                   ' browser.contextualIdentities.remove(container.cookieStoreId))))')
     uninstall(ADDON_ID)
+    wait_uninstalled(ADDON_ID)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('apk', nargs='?')
     args = parser.parse_args()
+    adb('root')
+    adb('wait-for-device', timeout=30)
     if args.apk:
         adb('install', '-r', args.apk)
     version = json.loads(urllib.request.urlopen(DETAILS, timeout=30).read())['current_version']

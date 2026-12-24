@@ -34,14 +34,13 @@ import urllib.request
 from pathlib import Path
 
 from screenshots import DATA, DEVTOOLS_PORT, PACKAGE, Devtools, adb, shell, tap
-from xpi_install_test import targets, wait_for, wait_loaded
+from xpi_install_test import PREFERENCES, targets, wait_for, wait_loaded
 
 AMO = 'addons.mozilla.org'
 OTHER = 'example.com'
 # The browser reads it on a userdebug build (AndroidInfo.isDebugAndroid());
 # SELinux keeps apps out of /data/local itself.
 COMMAND_LINE = '/data/local/tmp/chrome-command-line'
-PREFERENCES = f'{DATA}/app_chrome/Default/Preferences'
 # "Desktop site" for a host, as the app menu's checkbox sets it: an exception
 # of this content setting, 1 to allow. The global default in Preferences
 # doesn't switch it on this build.
