@@ -58,7 +58,7 @@ import time
 from pathlib import Path
 
 from screenshots import ADB, DATA, PACKAGE, Devtools, adb, shell, tap
-from xpi_install_test import tap_text, targets, wait_for
+from xpi_install_test import tap_text, targets, wait_for, wait_loaded
 
 PORT = 8123
 ORIGIN = f'http://localhost:{PORT}'
@@ -190,8 +190,13 @@ def open_window(app_id):
           f' --es {extra}webapp_scope {ORIGIN}/app/ --es {extra}webapp_name {NAME}'
           f' --es {extra}webapp_short_name {NAME} --ei {extra}webapp_display_mode 3'
           f' --ei {extra}webapp_source 7 --ei {extra}webapp_shortcut_version 3')
-    wait_for(lambda: any(t['type'] == 'page' and t['url'] == f'{ORIGIN}/app/'
-                         for t in targets()), 30, 'the app')
+    app_url = f'{ORIGIN}/app/'
+    target = wait_for(lambda: next((t for t in targets()
+                                    if t['type'] == 'page' and t['url'] == app_url), None),
+                      30, 'the app')
+    app = Devtools(target['webSocketDebuggerUrl'])
+    wait_loaded(app, app_url)
+    app.close()
     time.sleep(3)  # its first paint
     width, height = map(int, shell('wm size').split()[-1].split('x'))
     shell(f'input tap {width // 2} {height // 2}')
@@ -200,10 +205,7 @@ def open_window(app_id):
                                     if t['type'] == 'page' and t['url'] == url), None),
                       30, 'the new window')
     window = Devtools(target['webSocketDebuggerUrl'])
-    # The target lists the URL while the window still shows its initial
-    # about:blank, which is complete too.
-    wait_for(lambda: evaluate(window, '[location.href, document.readyState].join(" ")')
-             == f'{url} complete', 30, 'the new window to load')
+    wait_loaded(window, url)
     return window, target['id']
 
 

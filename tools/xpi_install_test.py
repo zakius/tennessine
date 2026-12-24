@@ -253,10 +253,15 @@ def downloaded():
 
 
 def tap_link(url):
-    """Opens the page at URL and taps its link, which fills the page."""
+    """Opens the page at URL in a new tab and taps its link, which fills the page."""
+    earlier = {t['id'] for t in targets()}  # one of them may show URL too
     shell(f'am start -a android.intent.action.VIEW -d {url} {PACKAGE}')
-    wait_for(lambda: any(t['type'] == 'page' and t['url'] == url for t in targets()),
-             30, 'the test page')
+    target = wait_for(lambda: next((t for t in targets() if t['type'] == 'page'
+                                    and t['url'] == url and t['id'] not in earlier), None),
+                      30, 'the test page')
+    session = Devtools(target['webSocketDebuggerUrl'])
+    wait_loaded(session, url)
+    session.close()
     time.sleep(2)  # its first paint
     # The link fills the page, so the middle of the screen is on it.
     width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm size')).groups())
