@@ -16,7 +16,8 @@ hosts: Chrome Web Store links (the extensions menu's, as Helium leaves extension
 ExternalNavigationHandler.java, which hands Play Store links to the Play Store app. apply also
 leaves out one file of Helium's list (SKIP).
 """
-import re, subprocess, sys, tempfile
+import os, re, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,9 +39,19 @@ SKIP = ('components/safe_browsing/content/resources/real_time_url_checks_allowli
 def apply(src):
     # Helium's list has desktop files and dependencies an Android checkout lacks.
     names = (HELIUM / 'domain_substitution.list').read_text().split() + OURS.read_text().split()
+    # Each once: two of the runs below must never rewrite the same file.
+    names = [name for name in dict.fromkeys(names)
+             if name not in SKIP and (Path(src) / name).is_file()]
+    # Helium's script takes the files one after another, over a minute for all of them, with the
+    # machine's builds lock held: so several runs of it, each with its share of the list.
+    runs = min(16, os.cpu_count())
+    with ThreadPoolExecutor(runs) as pool:
+        list(pool.map(lambda i: substitute(src, names[i::runs]), range(runs)))
+
+
+def substitute(src, names):
     with tempfile.NamedTemporaryFile('w', suffix='.list') as files:
-        files.write(''.join(f'{name}\n' for name in names
-                            if name not in SKIP and (Path(src) / name).is_file()))
+        files.write(''.join(f'{name}\n' for name in names))
         files.flush()
         subprocess.run([sys.executable, str(HELIUM / 'utils/domain_substitution.py'), 'apply',
                         '-r', str(HELIUM / 'domain_regex.list'), '-f', files.name, str(src)],
