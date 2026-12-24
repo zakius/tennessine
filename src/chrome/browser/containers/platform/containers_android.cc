@@ -121,6 +121,9 @@ bool OpenInNewTab(content::WebContents* source,
   content::NavigationController::LoadURLParams load(url);
   load.transition_type = transition;
   load.initiator_origin = initiator;
+  // Whether "Desktop site" is on for `url`: a load doesn't ask by itself.
+  load.override_user_agent = TabAndroid::FromTabInterface(tab)
+                                 ->CalculateUserAgentOverrideOption(url);
   tab->GetContents()->GetController().LoadURLWithParams(load);
   return true;
 }

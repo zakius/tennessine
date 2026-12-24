@@ -45,7 +45,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from screenshots import DEVTOOLS_PORT, PACKAGE, Devtools, adb, shell
+from screenshots import DATA, DEVTOOLS_PORT, PACKAGE, Devtools, adb, shell
 
 GECKO_ID = 'xpi-install-test@tennessine.test'
 NAME = 'XPI install test'
@@ -62,6 +62,7 @@ DOWNLOADS = '/sdcard/Download'
 # The browser reads its command line there on a userdebug build
 # (AndroidInfo.isDebugAndroid()), and the test root for the switch next to it.
 COMMAND_LINE = '/data/local/tmp/chrome-command-line'
+PREFERENCES = f'{DATA}/app_chrome/Default/Preferences'
 DEVICE_ROOT = '/data/local/tmp/xpi-install-test-root.pem'
 
 
@@ -188,6 +189,20 @@ def wait_for(check, timeout, what, slow_start=SLOW_START):
     raise AssertionError(f'timed out after {timeout + slow_start}s waiting for {what}')
 
 
+def wait_loaded(session, url):
+    """Waits until the tab of SESSION has loaded URL. targets() lists a URL as soon as its
+    navigation starts, while the tab still holds the document before it (about:blank in a new
+    tab), which is complete too."""
+    def loaded():
+        try:
+            result = session.call('Runtime.evaluate', returnByValue=True,
+                                  expression='[location.href, document.readyState]')
+        except SystemExit:  # Devtools.call's exit on an error: a document that went away
+            return False
+        return result['result'].get('value') == [url, 'complete']
+    wait_for(loaded, 30, f'{url} to load')
+
+
 def background(addon_id):
     prefix = f'chrome-extension://{addon_id}/'
     return next((t for t in targets() if t['url'].startswith(prefix)), None)
@@ -204,6 +219,19 @@ def uninstall(addon_id):
                  expression='setTimeout(() => chrome.management.uninstallSelf(), 100)')
     session.close()
     wait_for(lambda: not background(addon_id), 30, 'the add-on to go')
+
+
+def wait_uninstalled(*addon_ids):
+    """Waits until the profile on disk has none of the add-ons. The browser saves its
+    preferences up to 10 s late: one that a test stops before has the add-on again at its next
+    start, with what else changed since, such as a container's rules."""
+    def saved():
+        text = shell(f"cat '{PREFERENCES}' 2>/dev/null || true")
+        if not text.strip():
+            return True  # no profile yet
+        installed = json.loads(text).get('extensions', {}).get('settings', {})
+        return not any(addon_id in installed for addon_id in addon_ids)
+    wait_for(saved, 30, 'the profile without the add-on')
 
 
 def tap_text(pattern):
@@ -239,10 +267,17 @@ def downloaded():
 
 
 def tap_link(url):
-    """Opens the page at URL and taps its link, which fills the page."""
-    shell(f'am start -a android.intent.action.VIEW -d {url} {PACKAGE}')
-    wait_for(lambda: any(t['type'] == 'page' and t['url'] == url for t in targets()),
-             30, 'the test page')
+    """Opens the page at URL in a new tab and taps its link, which fills the page."""
+    # An earlier tab, or one restored from the last run, may have the URL. The server doesn't
+    # get the fragment.
+    url = f'{url}#{time.monotonic_ns()}'
+    shell(f"am start -a android.intent.action.VIEW -d '{url}' {PACKAGE}")
+    target = wait_for(lambda: next((t for t in targets()
+                                    if t['type'] == 'page' and t['url'] == url), None),
+                      30, 'the test page')
+    session = Devtools(target['webSocketDebuggerUrl'])
+    wait_loaded(session, url)
+    session.close()
     time.sleep(2)  # its first paint
     # The link fills the page, so the middle of the screen is on it.
     width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm size')).groups())
@@ -316,6 +351,8 @@ def main():
     parser.add_argument('apk', nargs='?')
     parser.add_argument('--repeat', type=int, default=2)
     args = parser.parse_args()
+    adb('root')
+    adb('wait-for-device', timeout=30)
     if args.apk:
         adb('install', '-r', args.apk)
     # The root's key in a folder of its own, which the server doesn't serve.
@@ -368,6 +405,8 @@ def main():
             except AssertionError as error:
                 failures += 1
                 print(f'unsigned .xpi FAIL: {error}')
+            if not failures:  # a failed run leaves its add-on
+                wait_uninstalled(addon_id, extension_id(UNSIGNED_GECKO_ID))
         finally:
             shell(f'rm -f {COMMAND_LINE} {DEVICE_ROOT}')
             adb('reverse', '--remove', f'tcp:{port}')

@@ -30,6 +30,8 @@ def adb(command, *args, **kwargs):
         return b'List of devices attached\\n'
     if command == 'install':
         installed.open('a').write(os.environ['ANDROID_SERIAL'] + '\\n')
+    if command == 'logcat':
+        return b'the log'
 def shell(cmd): return '33'
 def device(isolated, tmp):
     assert isolated and Path(tmp).is_dir()
@@ -113,3 +115,8 @@ class ParallelTest(unittest.TestCase):
                     # Each emulator has the APK, a crashed one once more.
                     installed = (root / f'installed-{fail}').read_text().split()
                     self.assertEqual(len(set(installed)) + len(crashed), len(installed))
+                    # The device's log of the job that failed, and of no other.
+                    logs = root / 'work/test-failures'
+                    self.assertEqual([path.name for path in logs.glob('*')],
+                                     [f'{fail.replace(" ", "-")}.logcat'] if fail in JOBS else [])
+                    shutil.rmtree(logs, ignore_errors=True)

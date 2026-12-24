@@ -125,6 +125,7 @@ def opens_setup():
     try:
         return bool(wait_for(lambda: shows_text(WELCOME), 60, 'setup'))
     except AssertionError:
+        print('  in front:', shell('dumpsys window | grep mCurrentFocus || true').strip(), flush=True)
         return False
 
 
