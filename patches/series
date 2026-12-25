@@ -73,6 +73,8 @@ dubna/patches/ublock-filter-data-writes.patch
 dubna/patches/ublock-buffer-growth.patch
 # Lists its updater fetched nothing for don't count as updated, from dubna.
 dubna/patches/ublock-empty-updates.patch
+# It saves its built engine 5 s after it loaded its lists, not 53 s, from dubna.
+dubna/patches/ublock-selfie-delay.patch
 # Its WebAssembly runs as in Firefox, from dubna.
 dubna/patches/ublock-wasm.patch
 # Its HTML and response body filters (##^ and replace=) work as in Firefox, from dubna.
