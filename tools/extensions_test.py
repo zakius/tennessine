@@ -286,8 +286,15 @@ def incognito_pages():
 
 def open_incognito_tab(number):
     """Opens an incognito tab from the app menu, then a page in it."""
-    wait_for(lambda: tap(resource_id='menu_button'), 30, 'the menu button')
-    wait_for(lambda: tap_text('New Incognito tab'), 30, 'New Incognito tab')
+    def tap_menu_item():
+        # The menu also closes by itself when the GPU process restarts, as the emulator's does
+        # now and then: then it opens again.
+        if tap_text('New Incognito tab'):
+            return True
+        tap(resource_id='menu_button')
+        return False
+
+    wait_for(tap_menu_item, 30, 'New Incognito tab')
     wait_for(lambda: tap(resource_id='url_bar'), 30, 'the address bar')
     time.sleep(1)
     shell(f"input text 'https://{HOST}/incognito{number}'")
