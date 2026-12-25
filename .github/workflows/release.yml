@@ -74,7 +74,8 @@ jobs:
           asset="$(mktemp -d -p "$RUNNER_TEMP")/tennessine-$version-$code-arm64.apk"
           cp --reflink=auto work/release-arm64.apk "$asset"
           notes="$(mktemp -p "$RUNNER_TEMP")"
-          dubna/tools/release_notes.py . --skip docs/ '*.md' .github/ > "$notes"
+          dubna/tools/release_notes.py . --skip docs/ '*.md' .github/ 'tools/*_test.py' \
+              tools/test_parallel.py tools/screenshots.py tools/overlay_app.py > "$notes"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$asset" --clobber
           else

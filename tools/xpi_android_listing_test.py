@@ -32,7 +32,7 @@ import xpi_install_test
 from amo_user_agent_test import AMO, COMMAND_LINE, certificate
 from screenshots import PACKAGE, adb, shell
 from xpi_install_test import (background, clear_downloads, extension_id, run_broken, run_unsigned,
-                              write_page, xpi)
+                              wait_uninstalled, write_page, xpi)
 
 API = '/api/v5/addons/addon/'
 CONTAINERS = '@testpilot-containers'
@@ -166,6 +166,8 @@ def main():
                 except AssertionError as error:
                     failures += 1
                     print(f'{name}.xpi from {site_url} FAIL: {error}')
+            if not failures:  # a failed run leaves its add-on
+                wait_uninstalled(*(extension_id(gecko_id) for gecko_id, _ in add_ons.values()))
         finally:
             shell(f'rm -f {COMMAND_LINE}')
             for port, server in ((amo_port, amo), (site_port, site)):

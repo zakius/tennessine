@@ -53,7 +53,8 @@ from pathlib import Path
 
 import overlay_app
 from screenshots import PACKAGE, Devtools, adb, shell
-from xpi_install_test import background, shows_text, tap_link, tap_text, uninstall, wait_for
+from xpi_install_test import (background, shows_text, tap_link, tap_text, uninstall, wait_for,
+                              wait_uninstalled)
 
 OPERA = 'addons.opera.com'
 OPERA_CDN = 'addons-extensions.operacdn.com'
@@ -431,6 +432,8 @@ def main():
                     failures += 1
                     print(f'FAIL: {name}: {error}')
                     shell('input keyevent KEYCODE_BACK')  # a dialog that it left
+            if not failures:  # a failed run leaves its extension
+                wait_uninstalled(*ids.values())
         finally:
             shell(f'rm -rf {COMMAND_LINE} {INSTALLER} {DOWNLOADS}/*{RUN}*')
             overlay_app.uninstall()

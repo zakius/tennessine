@@ -49,7 +49,7 @@ import urllib.parse
 from pathlib import Path
 
 from screenshots import ADB, DATA, PACKAGE, SETTINGS, Devtools, adb, devtools, finish_setup, shell
-from xpi_install_test import shows_text, tap_text, targets, wait_for
+from xpi_install_test import shows_text, tap_text, targets, wait_for, wait_loaded
 
 BACKUP = '/data/local/tmp/hardening-test-profile.tar'
 COMMAND_LINE = '/data/local/tmp/chrome-command-line'
@@ -151,14 +151,7 @@ def open_page(url):
     target = wait_for(lambda: next((t for t in targets()
                                     if t['type'] == 'page' and t['url'] == url), None), 30, url)
     session = Devtools(target['webSocketDebuggerUrl'])
-
-    # The target lists the URL while the tab still shows its initial about:blank.
-    def loaded():
-        try:
-            return evaluate(session, '[location.href, document.readyState]') == [url, 'complete']
-        except SystemExit:  # Devtools.call's exit on an error: a document that went away
-            return False
-    wait_for(loaded, 30, url)
+    wait_loaded(session, url)
     return session, target['id']
 
 
