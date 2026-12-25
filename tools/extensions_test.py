@@ -213,11 +213,10 @@ def developer_mode(on):
         ' () => done(config.inDeveloperMode))))')
 
 
-def saved_incognito_access(extension_id):
-    """Whether the browser has saved to its Preferences file that the extension
-    may run in incognito."""
+def saved_settings(extension_id):
+    """What the browser has saved about the extension in its Preferences file."""
     settings = json.loads(shell(f'cat {PREFERENCES}'))['extensions']['settings']
-    return settings.get(extension_id, {}).get('incognito', False)
+    return settings.get(extension_id, {})
 
 
 def run_shared_array_buffer(split_id):
@@ -287,8 +286,15 @@ def incognito_pages():
 
 def open_incognito_tab(number):
     """Opens an incognito tab from the app menu, then a page in it."""
-    wait_for(lambda: tap(resource_id='menu_button'), 30, 'the menu button')
-    wait_for(lambda: tap_text('New Incognito tab'), 30, 'New Incognito tab')
+    def tap_menu_item():
+        # The menu also closes by itself when the GPU process restarts, as the emulator's does
+        # now and then: then it opens again.
+        if tap_text('New Incognito tab'):
+            return True
+        tap(resource_id='menu_button')
+        return False
+
+    wait_for(tap_menu_item, 30, 'New Incognito tab')
     wait_for(lambda: tap(resource_id='url_bar'), 30, 'the address bar')
     time.sleep(1)
     shell(f"input text 'https://{HOST}/incognito{number}'")
@@ -371,9 +377,13 @@ def main():
                 f"{{extensionId: '{split_id}', incognitoAccess: true}}, done))")
             # The browser saves it about 10 s later, and a restart before that
             # loses it.
-            wait_for(lambda: saved_incognito_access(split_id), 30, 'its incognito access to be saved')
+            wait_for(lambda: saved_settings(split_id).get('incognito'), 30, 'its incognito access to be saved')
             run('new tab page', run_new_tab_page, overrides_id)
             run('incognito', run_incognito, split_id)
+            # Its home page would stay in force for the next test, also without its files.
+            extensions_page(f"chrome.management.setEnabled('{overrides_id}', false)")
+            wait_for(lambda: saved_settings(overrides_id).get('disable_reasons'), 30,
+                     'the overriding extension to be saved as disabled')
         finally:
             developer_mode(was_developer_mode)
             shell(f'rm -rf {COMMAND_LINE} {EXTENSIONS}')
