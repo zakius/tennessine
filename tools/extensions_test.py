@@ -213,11 +213,10 @@ def developer_mode(on):
         ' () => done(config.inDeveloperMode))))')
 
 
-def saved_incognito_access(extension_id):
-    """Whether the browser has saved to its Preferences file that the extension
-    may run in incognito."""
+def saved_settings(extension_id):
+    """What the browser has saved about the extension in its Preferences file."""
     settings = json.loads(shell(f'cat {PREFERENCES}'))['extensions']['settings']
-    return settings.get(extension_id, {}).get('incognito', False)
+    return settings.get(extension_id, {})
 
 
 def run_shared_array_buffer(split_id):
@@ -371,9 +370,13 @@ def main():
                 f"{{extensionId: '{split_id}', incognitoAccess: true}}, done))")
             # The browser saves it about 10 s later, and a restart before that
             # loses it.
-            wait_for(lambda: saved_incognito_access(split_id), 30, 'its incognito access to be saved')
+            wait_for(lambda: saved_settings(split_id).get('incognito'), 30, 'its incognito access to be saved')
             run('new tab page', run_new_tab_page, overrides_id)
             run('incognito', run_incognito, split_id)
+            # Its home page would stay in force for the next test, also without its files.
+            extensions_page(f"chrome.management.setEnabled('{overrides_id}', false)")
+            wait_for(lambda: saved_settings(overrides_id).get('disable_reasons'), 30,
+                     'the overriding extension to be saved as disabled')
         finally:
             developer_mode(was_developer_mode)
             shell(f'rm -rf {COMMAND_LINE} {EXTENSIONS}')
