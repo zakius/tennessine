@@ -668,6 +668,11 @@ def run_tests(apk, jobs, isolated=False, results=None):
         prefs = f'{DATA}/app_chrome/Default/Preferences'
         shell(f"if [ -e '{prefs}' ] && [ ! -s '{prefs}' ]; then rm -f '{prefs}'; fi")
         finish_setup()
+        # An emulator still busy booting can hold the browser up for more than 5 s as it starts.
+        # Android then covers it with "isn't responding", and can keep bringing that back after
+        # the browser goes on. It doesn't time an app under debugging, which this makes of the
+        # next start only: a later hang still shows.
+        shell(f'am set-debug-app {PACKAGE}')
 
     def wait_detached():
         # adb's wait-for-disconnect can return while adb still lists the crashed emulator,
