@@ -93,9 +93,15 @@ def extensions_page():
         finally:
             session.close()
     page = wait_for(extensions, 30, 'chrome://extensions')
-    # Its scripts set chrome.developerPrivate up as the page loads.
-    wait_for(lambda: evaluate(page, 'document.readyState') == 'complete', 30,
-             'chrome://extensions to load')
+
+    # A tab can already list the URL while switching renderers. Only the
+    # new document can answer this, and the old session may time out first.
+    def loaded():
+        try:
+            return evaluate(page, 'document.readyState === "complete" && !!chrome.developerPrivate')
+        except TimeoutError:
+            return False
+    wait_for(loaded, 30, 'chrome://extensions to load')
     return page
 
 
@@ -106,12 +112,12 @@ def listed():
     return [info for info in infos if info['id'] == UBLOCK]
 
 
-def entry():
-    """uBO's extension prefs as the browser last saved them (it waits up to
+def entry(extension_id=UBLOCK):
+    """An extension's prefs as the browser last saved them (it waits up to
     10 s), None if it has none or hasn't saved any yet."""
     text = shell(f"cat '{PROFILE}/Preferences' 2>/dev/null || true")
     prefs = json.loads(text) if text.strip() else {}
-    return prefs.get('extensions', {}).get('settings', {}).get(UBLOCK)
+    return prefs.get('extensions', {}).get('settings', {}).get(extension_id)
 
 
 def location():

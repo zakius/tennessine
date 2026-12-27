@@ -675,13 +675,13 @@ def run_tests(apk, jobs, isolated=False, results=None):
         shell(f'am set-debug-app {PACKAGE}')
 
     def wait_detached():
-        # adb's wait-for-disconnect can return while adb still lists the crashed emulator,
+        # adb's wait-for-disconnect can return while adb still lists the stopped emulator,
         # and device() takes that row for another session's, or for a running one.
         serial = os.environ['ANDROID_SERIAL'].encode()
         deadline = time.monotonic() + 60
         while b'\n' + serial + b'\t' in adb('devices'):
             if time.monotonic() > deadline:
-                sys.exit(f'{serial.decode()} stayed attached after its emulator crashed')
+                sys.exit(f'{serial.decode()} stayed attached after its emulator exited')
             time.sleep(1)
 
     def start():
@@ -757,6 +757,8 @@ def run_tests(apk, jobs, isolated=False, results=None):
     finally:
         try:
             stop_device(emulator)
+            if emulator is not None:
+                wait_detached()
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     print(f'failed: {", ".join(failed)}' if failed else 'all passed')
