@@ -29,7 +29,7 @@ The cases, each in a new window opened by a tap in the app's page:
 2. A script's a.click() on the out-of-scope link: the page loads in the
    window, as a script navigation does, and the default browser opens nothing.
 
-On desktop, a new app window has the activation of a click in another window
+On desktop, a new app window used to inherit a click from another window
 for its first 5 s, as the activation of script run in it, which made both
 cases leave the app before dubna#223. On Android the new window had none in
 158.0.8127.92 (a popup neither), and without activation the browser's checks
