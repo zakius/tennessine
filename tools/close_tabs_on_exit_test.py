@@ -128,12 +128,13 @@ def task_id():
 
 def exit_from_menu():
     width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm size')).groups())
-    wait_for(lambda: tap(resource_id='menu_button'), 30, 'the menu button')
 
     def tapped():
         if tap_text('Exit'):
             return True
-        shell(f'input swipe {width // 2} {height * 2 // 3} {width // 2} {height // 3} 1000')
+        # A busy browser can take the swipe for a tap, which closes the menu: then it opens again.
+        if not tap(resource_id='menu_button'):
+            shell(f'input swipe {width // 2} {height * 2 // 3} {width // 2} {height // 3} 1000')
         return False
     wait_for(tapped, 30, 'Exit in the menu')
 
