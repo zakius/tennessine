@@ -57,7 +57,8 @@ import threading
 import time
 from pathlib import Path
 
-from screenshots import ADB, DATA, PACKAGE, Devtools, adb, shell, tap
+from screenshots import ADB, DATA, PACKAGE, UBLOCK, Devtools, adb, shell, tap
+from ublock_test import filters
 from xpi_install_test import tap_text, targets, wait_for, wait_loaded
 
 PORT = 8123
@@ -177,6 +178,24 @@ def opened(uid):
             and f'from uid {uid} ' in line and f'cmp={PACKAGE}/' not in line]
 
 
+def check_extensions(app):
+    """The installed app gets uBlock's content script and request blocking (#96)."""
+    wait_for(filters, 60, 'uBlock to load its filters')
+    app.call('Runtime.enable')
+    worlds = [event['params']['context']['origin'] for event in app.events
+              if event['method'] == 'Runtime.executionContextCreated']
+    assert f'chrome-extension://{UBLOCK}' in worlds, f'no uBlock content script in {worlds}'
+    app.call('Network.enable')
+    url = 'https://ad.doubleclick.net/adi/app-test'
+    app.call('Runtime.evaluate', expression=f'fetch("{url}").catch(() => null)', awaitPromise=True)
+    request = next(event['params']['requestId'] for event in app.events
+                   if event['method'] == 'Network.requestWillBeSent'
+                   and event['params']['request']['url'] == url)
+    errors = [event['params']['errorText'] for event in app.events
+              if event['method'] == 'Network.loadingFailed' and event['params']['requestId'] == request]
+    assert 'net::ERR_BLOCKED_BY_CLIENT' in errors, f'uBlock did not block the ad: {errors}'
+
+
 def open_window(app_id):
     """Starts the app and taps its page, which opens a new window; returns a
     DevTools session with the new window, and its target id."""
@@ -196,6 +215,7 @@ def open_window(app_id):
                       30, 'the app')
     app = Devtools(target['webSocketDebuggerUrl'])
     wait_loaded(app, app_url)
+    check_extensions(app)
     app.close()
     time.sleep(3)  # its first paint
     width, height = map(int, shell('wm size').split()[-1].split('x'))
