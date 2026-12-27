@@ -106,12 +106,12 @@ def listed():
     return [info for info in infos if info['id'] == UBLOCK]
 
 
-def entry():
-    """uBO's extension prefs as the browser last saved them (it waits up to
+def entry(extension_id=UBLOCK):
+    """An extension's prefs as the browser last saved them (it waits up to
     10 s), None if it has none or hasn't saved any yet."""
     text = shell(f"cat '{PROFILE}/Preferences' 2>/dev/null || true")
     prefs = json.loads(text) if text.strip() else {}
-    return prefs.get('extensions', {}).get('settings', {}).get(UBLOCK)
+    return prefs.get('extensions', {}).get('settings', {}).get(extension_id)
 
 
 def location():

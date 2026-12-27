@@ -27,7 +27,7 @@ import amo_user_agent_test
 import xpi_android_listing_test
 from amo_user_agent_test import AMO, COMMAND_LINE, certificate
 from screenshots import PACKAGE, adb, shell
-from ublock_test import evaluate, extensions_page
+from ublock_test import entry, evaluate, extensions_page
 from xpi_android_listing_test import ANDROID, FakeAmo
 from xpi_install_test import (DEVICE_ROOT, background, clear_downloads, extension_id, shows_text,
                               signing_root, tap_link, tap_text, uninstall, wait_for, write_page,
@@ -92,6 +92,9 @@ def run_waits(root):
 
 
 def run_restart():
+    # A force-stop drops unsaved preferences, including the installation.
+    wait_for(lambda: (entry(ADDON_ID) or {}).get("firefox_offered_update", {}).get("version") == "2.0",
+             30, "the browser to save the offer")
     shell(f'am force-stop {PACKAGE}')
     FakeAmo.requests.clear()
     shell(f'am start -a android.intent.action.VIEW -d https://{AMO}/install.html {PACKAGE}')
