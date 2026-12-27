@@ -37,7 +37,7 @@ GECKO_ID = 'xpi-update-permissions@tennessine.test'
 ADDON_ID = extension_id(GECKO_ID)
 # dubna's oganesson_firefox_add_ons_strings.grdp, and Chromium's prompt.
 MESSAGE = 'needs new permissions to update'
-PROMPT = 'has requested additional permissions'
+PROMPT = 'Read your browsing history'  # The warning for tabs on Android.
 
 
 def publish(root, version, *permissions):
