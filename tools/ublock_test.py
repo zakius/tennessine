@@ -81,21 +81,29 @@ def evaluate(target, expression):
 
 
 def extensions_page():
-    """chrome://extensions, in the open tab: Android doesn't open chrome://
-    URLs from other apps."""
-    pages = lambda: [t for t in targets() if t['type'] == 'page']
-    extensions = lambda: next((t for t in pages()
-                               if t['url'].startswith('chrome://extensions')), None)
-    if not extensions():
-        session = Devtools(wait_for(pages, 30, 'a tab')[0]['webSocketDebuggerUrl'])
+    """Open chrome://extensions in its own tab. The first page in the
+    DevTools list may be a background tab with no running renderer."""
+    def find_page(target_id=None):
+        return next((t for t in targets() if t['type'] == 'page'
+                     and t['url'].startswith('chrome://extensions/')
+                     and (target_id is None or t['id'] == target_id)), None)
+
+    page = find_page()
+    if not page:
+        browser = devtools()
         try:
-            session.call('Page.navigate', url='chrome://extensions')
+            target_id = browser.call('Target.createTarget', url='chrome://extensions/')['targetId']
         finally:
-            session.close()
-    page = wait_for(extensions, 30, 'chrome://extensions')
-    # Its scripts set chrome.developerPrivate up as the page loads.
-    wait_for(lambda: evaluate(page, 'document.readyState') == 'complete', 30,
-             'chrome://extensions to load')
+            browser.close()
+        page = wait_for(lambda: find_page(target_id), 30, 'chrome://extensions')
+
+    def loaded():
+        # DevTools can list the requested URL before navigation commits.
+        try:
+            return evaluate(page, 'document.readyState === "complete" && !!chrome.developerPrivate')
+        except TimeoutError:
+            return False
+    wait_for(loaded, 30, 'chrome://extensions to load')
     return page
 
 
