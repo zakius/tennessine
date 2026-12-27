@@ -26,11 +26,11 @@ from pathlib import Path
 import amo_user_agent_test
 import xpi_android_listing_test
 from amo_user_agent_test import AMO, COMMAND_LINE, certificate
-from screenshots import PACKAGE, adb, shell
-from ublock_test import entry, evaluate, extensions_page, start
+from screenshots import PACKAGE, Devtools, adb, shell
+from ublock_test import entry, evaluate, extensions_page
 from xpi_android_listing_test import ANDROID, FakeAmo
 from xpi_install_test import (DEVICE_ROOT, background, clear_downloads, extension_id, shows_text,
-                              signing_root, tap_link, tap_text, uninstall, wait_for, write_page,
+                              signing_root, tap_link, tap_text, targets, uninstall, wait_for, write_page,
                               xpi)
 
 GECKO_ID = 'xpi-update-permissions@tennessine.test'
@@ -95,10 +95,19 @@ def run_restart():
     # A force-stop drops unsaved preferences, including the installation.
     wait_for(lambda: (entry(ADDON_ID) or {}).get("firefox_offered_update", {}).get("version") == "2.0",
              30, "the browser to save the offer")
+    # Leave chrome://extensions before the restart. DevTools lists restored
+    # tabs before they have a renderer to answer Runtime.evaluate.
+    page = extensions_page()
+    session = Devtools(page['webSocketDebuggerUrl'])
+    try:
+        session.call('Page.navigate', url=f'https://{AMO}/install.html')
+    finally:
+        session.close()
+    wait_for(lambda: any(t['id'] == page['id'] and t['url'].startswith('https://')
+                         for t in targets()), 30, 'the install page')
     shell(f'am force-stop {PACKAGE}')
     FakeAmo.requests.clear()
-    # Restore chrome://extensions in front. A VIEW intent leaves its tab frozen.
-    start()
+    shell(f'am start -a android.intent.action.VIEW -d https://{AMO}/install.html {PACKAGE}')
     wait_for(lambda: any(asked == GECKO_ID for asked, _ in FakeAmo.requests), 60,
              "the start's check")
     time.sleep(10)
