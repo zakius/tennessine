@@ -4,7 +4,7 @@ the emulator or an attached device, with the browser installed there.
 
 A local server, reached through `adb reverse`, serves a page whose link to a
 test .xpi fills the screen. The test taps it, accepts the install prompt, and
-finds the add-on running with the ID its Gecko ID gives (dubna's
+checks an interactive sign-in from its background and the ID its Gecko ID gives (dubna's
 firefox_gecko_id.cc), then uninstalls it. Its icons are an SVG, as uBlock
 Origin's and Pouch's are, which a packed install doesn't decode
 (zakius/dubna#37). The first run downloads the .xpi
@@ -36,6 +36,7 @@ import http.server
 import io
 import json
 import re
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -310,6 +311,23 @@ def run_broken(url, error):
     wait_for(lambda: shows_text(error), 60, 'the install error')
 
 
+def cancel_sign_in(session, url):
+    session.call('Runtime.evaluate', expression=f"""
+        window.outcome = browser.identity.launchWebAuthFlow({{
+            interactive: true, url: {json.dumps(url)}
+        }}).catch(error => error.message);
+        void 0;
+    """)
+    tab = wait_for(lambda: next((t for t in targets() if t['url'] == url), None),
+                   30, 'the sign-in window')
+    popup = Devtools(tab['webSocketDebuggerUrl'])
+    wait_loaded(popup, url)
+    popup.call('Page.close')
+    popup.close()
+    result = session.call('Runtime.evaluate', awaitPromise=True, expression='window.outcome')
+    assert result['result'].get('value') == 'User cancelled or denied access.', result
+
+
 def run_once(port, addon_id, again):
     uninstall(addon_id)
     before = downloaded()
@@ -322,10 +340,25 @@ def run_once(port, addon_id, again):
     wait_for(lambda: session.call('Runtime.evaluate',
                                   expression='window.started === true')['result']['value'],
              30, 'its background script')
-    session.close()
     # The post-install dialog, on the tab: while one waits, even on a tab in
     # the background, Android shows no message, such as an install error.
     wait_for(lambda: tap_text(r'Got it'), 30, 'the post-install dialog')
+    # The provider waits for its window to be visible. An immediate 302
+    # would finish before WebAuthFlow hands the WebContents to Android.
+    expected = 'https://' + hashlib.sha1(GECKO_ID.encode()).hexdigest() + '.extensions.allizom.org/cb'
+    if not again:
+        cancel_sign_in(session, f'http://localhost:{port}/cancel.html')
+    url = f'http://localhost:{port}/login.html'
+    result = session.call('Runtime.evaluate', awaitPromise=True, returnByValue=True,
+                          expression=f"""(async () => {{
+        const callback = browser.identity.getRedirectURL("cb");
+        if (callback !== {json.dumps(expected)}) return callback;
+        return browser.identity.launchWebAuthFlow({{
+            interactive: true, url: {json.dumps(url)} + "?redirect_uri=" + encodeURIComponent(callback)
+        }});
+    }})()""")
+    session.close()
+    assert result['result'].get('value') == expected + '?code=accepted', result
     new = downloaded() - before
     assert len(new) == 1, f'new downloads: {sorted(new)}'
     uninstall(addon_id)
@@ -343,6 +376,10 @@ def run_unsigned(url, addon_id):
     wait_for(lambda: session.call('Runtime.evaluate',
                                   expression='window.started === true')['result']['value'],
              30, 'its background script')
+    result = session.call('Runtime.evaluate', awaitPromise=True, expression=f"""
+        browser.identity.launchWebAuthFlow({{url: {json.dumps(url)}}}).catch(error => error.message)
+    """)
+    assert 'signed' in result['result'].get('value', ''), result
     session.close()
     wait_for(lambda: tap_text(r'Got it'), 30, 'the post-install dialog')
     uninstall(addon_id)
@@ -360,21 +397,42 @@ def main():
     # The root's key in a folder of its own, which the server doesn't serve.
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as keys:
         root = signing_root(keys)
-        Path(tmp, 'test.xpi').write_bytes(xpi(root))
+        Path(tmp, 'test.xpi').write_bytes(xpi(root, permissions=['identity']))
+        Path(tmp, 'login.html').write_text('''<!doctype html><title>Sign in</title><script>
+            function answer() {
+              if (document.visibilityState === "visible")
+                location.href = new URL(location).searchParams.get("redirect_uri") + "?code=accepted";
+            }
+            document.addEventListener("visibilitychange", answer);
+            onload = () => requestAnimationFrame(answer);
+        </script>''')
+        Path(tmp, 'cancel.html').write_text('<!doctype html><title>Cancel sign-in</title>')
         # Not test*.xpi, which downloaded() counts.
         Path(tmp, 'broken.xpi').write_bytes(xpi(root, broken=True))
         Path(tmp, 'no-id.xpi').write_bytes(xpi(root, gecko_id=None))
         Path(tmp, 'unsigned.xpi').write_bytes(
-            xpi(root, gecko_id=UNSIGNED_GECKO_ID, signed=False))
+            xpi(root, gecko_id=UNSIGNED_GECKO_ID, signed=False, permissions=['identity']))
         names = ('test', 'broken', 'no-id', 'unsigned')
         for name in names:
             write_page(tmp, f'{name}.xpi')
         server = serve(tmp)
         port = server.server_address[1]
         adb('reverse', f'tcp:{port}', f'tcp:{port}')
+        # Record even a speculative connection that sends no HTTP bytes.
+        connections = []
+
+        class Callback(socketserver.BaseRequestHandler):
+            def handle(self):
+                connections.append(self.client_address)
+
+        sink = socketserver.TCPServer(('127.0.0.1', 0), Callback)
+        threading.Thread(target=sink.serve_forever, daemon=True).start()
+        callback_port = f'tcp:{sink.server_address[1]}'
+        adb('reverse', callback_port, callback_port)
         adb('push', str(root), DEVICE_ROOT)
         Path(keys, 'command-line').write_text(
-            f'_ --firefox-add-ons-signature-root={DEVICE_ROOT}\n')
+            f'_ --firefox-add-ons-signature-root={DEVICE_ROOT} '
+            f'--host-resolver-rules="MAP *.allizom.org 127.0.0.1:{sink.server_address[1]}"\n')
         adb('push', str(Path(keys, 'command-line')), COMMAND_LINE)
         shell(f'chmod 644 {COMMAND_LINE} {DEVICE_ROOT}')
         # Its next start reads the command line.
@@ -413,6 +471,10 @@ def main():
             shell(f'rm -f {COMMAND_LINE} {DEVICE_ROOT}')
             adb('reverse', '--remove', f'tcp:{port}')
             server.shutdown()
+            adb('reverse', '--remove', callback_port)
+            sink.shutdown()
+            sink.server_close()
+        assert not connections, f'Connections to the callback host: {connections}'
     print(f'{args.repeat + 3 - failures} of {args.repeat + 3} passed')
     sys.exit(1 if failures else 0)
 
