@@ -21,13 +21,16 @@
       *
 --- a/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebappActivityCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebappActivityCoordinator.java
-@@ -44,6 +44,9 @@
+@@ -44,6 +44,12 @@
  
                      if (storage != null) {
                          updateStorage(storage);
-+                        if (mActivity instanceof WebappActivity app && storage.takeExtensionsNotice()) {
-+                            app.showExtensionsNotice();
-+                        }
++                    } else {
++                        // Pinned shortcuts can outlive their registry entry.
++                        storage = WebappDataStorage.open(mWebappInfo.id());
++                    }
++                    if (mActivity instanceof WebappActivity app && storage.takeExtensionsNotice()) {
++                        app.showExtensionsNotice();
                      }
                  });
  
