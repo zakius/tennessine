@@ -39,6 +39,7 @@ public final class WebappExtensions extends FrameLayout {
 
     public void setCoordinator(@Nullable ExtensionsToolbarCoordinator extensions) {
         mExtensions = extensions;
+        if (extensions != null) extensions.pinMenuButtonForInstalledApp();
         requestLayout();
     }
 
