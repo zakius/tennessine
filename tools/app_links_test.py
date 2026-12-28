@@ -277,7 +277,13 @@ def open_window(app_id):
     start = time.monotonic()
 
     def started():
-        assert not shows_text(NOTICE), "the extensions notice appeared again"
+        try:
+            xml = shell('uiautomator dump /sdcard/ui.xml && cat /sdcard/ui.xml')
+        except subprocess.CalledProcessError:
+            return False
+        if '<hierarchy' not in xml:
+            return False
+        assert NOTICE not in xml, 'the extensions notice appeared again'
         return time.monotonic() - start >= 8 and filters()
 
     wait_for(started, 60, 'uBlock to load its filters on relaunch')
