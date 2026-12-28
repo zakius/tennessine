@@ -4,7 +4,7 @@ the emulator or an attached device, with the browser installed there.
 
 A local server, reached through `adb reverse`, serves a page whose link to a
 test .xpi fills the screen. The test taps it, accepts the install prompt, and
-finds the add-on running with the ID its Gecko ID gives (dubna's
+checks an interactive sign-in from its background and the ID its Gecko ID gives (dubna's
 firefox_gecko_id.cc), then uninstalls it. Its icons are an SVG, as uBlock
 Origin's and Pouch's are, which a packed install doesn't decode
 (zakius/dubna#37). The first run downloads the .xpi
@@ -322,10 +322,23 @@ def run_once(port, addon_id, again):
     wait_for(lambda: session.call('Runtime.evaluate',
                                   expression='window.started === true')['result']['value'],
              30, 'its background script')
-    session.close()
     # The post-install dialog, on the tab: while one waits, even on a tab in
     # the background, Android shows no message, such as an install error.
     wait_for(lambda: tap_text(r'Got it'), 30, 'the post-install dialog')
+    # The provider waits for its window to be visible. An immediate 302
+    # would finish before WebAuthFlow hands the WebContents to Android.
+    expected = 'https://' + hashlib.sha1(GECKO_ID.encode()).hexdigest() + '.extensions.allizom.org/cb'
+    url = f'http://localhost:{port}/login.html'
+    result = session.call('Runtime.evaluate', awaitPromise=True, returnByValue=True,
+                          expression=f"""(async () => {{
+        const callback = browser.identity.getRedirectURL("cb");
+        if (callback !== {json.dumps(expected)}) return callback;
+        return browser.identity.launchWebAuthFlow({{
+            interactive: true, url: {json.dumps(url)} + "?redirect_uri=" + encodeURIComponent(callback)
+        }});
+    }})()""")
+    session.close()
+    assert result['result'].get('value') == expected + '?code=accepted', result
     new = downloaded() - before
     assert len(new) == 1, f'new downloads: {sorted(new)}'
     uninstall(addon_id)
@@ -360,7 +373,15 @@ def main():
     # The root's key in a folder of its own, which the server doesn't serve.
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as keys:
         root = signing_root(keys)
-        Path(tmp, 'test.xpi').write_bytes(xpi(root))
+        Path(tmp, 'test.xpi').write_bytes(xpi(root, permissions=['identity']))
+        Path(tmp, 'login.html').write_text('''<!doctype html><title>Sign in</title><script>
+            function answer() {
+              if (document.visibilityState === "visible")
+                location.href = new URL(location).searchParams.get("redirect_uri") + "?code=accepted";
+            }
+            document.addEventListener("visibilitychange", answer);
+            onload = () => requestAnimationFrame(answer);
+        </script>''')
         # Not test*.xpi, which downloaded() counts.
         Path(tmp, 'broken.xpi').write_bytes(xpi(root, broken=True))
         Path(tmp, 'no-id.xpi').write_bytes(xpi(root, gecko_id=None))
