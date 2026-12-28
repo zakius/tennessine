@@ -276,8 +276,10 @@ def open_window(app_id):
     app = launch(app_id)
     check_extensions(app)
     app.close()
-    time.sleep(3)  # its first paint
-    assert not shows_text(NOTICE), "the extensions notice appeared again"
+    # Watch through deferred startup after the filters and content script are ready.
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        assert not shows_text(NOTICE), "the extensions notice appeared again"
     width, height = map(int, shell('wm size').split()[-1].split('x'))
     shell(f'input tap {width // 2} {height // 2}')
     url = f'{ORIGIN}/app/window.html'
