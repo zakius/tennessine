@@ -36,6 +36,7 @@ import http.server
 import io
 import json
 import re
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -310,6 +311,23 @@ def run_broken(url, error):
     wait_for(lambda: shows_text(error), 60, 'the install error')
 
 
+def cancel_sign_in(session, url):
+    session.call('Runtime.evaluate', expression=f"""
+        window.outcome = browser.identity.launchWebAuthFlow({{
+            interactive: true, url: {json.dumps(url)}
+        }}).catch(error => error.message);
+        void 0;
+    """)
+    tab = wait_for(lambda: next((t for t in targets() if t['url'] == url), None),
+                   30, 'the sign-in window')
+    popup = Devtools(tab['webSocketDebuggerUrl'])
+    wait_loaded(popup, url)
+    popup.call('Page.close')
+    popup.close()
+    result = session.call('Runtime.evaluate', awaitPromise=True, expression='window.outcome')
+    assert result['result'].get('value') == 'User cancelled or denied access.', result
+
+
 def run_once(port, addon_id, again):
     uninstall(addon_id)
     before = downloaded()
@@ -328,6 +346,8 @@ def run_once(port, addon_id, again):
     # The provider waits for its window to be visible. An immediate 302
     # would finish before WebAuthFlow hands the WebContents to Android.
     expected = 'https://' + hashlib.sha1(GECKO_ID.encode()).hexdigest() + '.extensions.allizom.org/cb'
+    if not again:
+        cancel_sign_in(session, f'http://localhost:{port}/cancel.html')
     url = f'http://localhost:{port}/login.html'
     result = session.call('Runtime.evaluate', awaitPromise=True, returnByValue=True,
                           expression=f"""(async () => {{
@@ -356,6 +376,10 @@ def run_unsigned(url, addon_id):
     wait_for(lambda: session.call('Runtime.evaluate',
                                   expression='window.started === true')['result']['value'],
              30, 'its background script')
+    result = session.call('Runtime.evaluate', awaitPromise=True, expression=f"""
+        browser.identity.launchWebAuthFlow({{url: {json.dumps(url)}}}).catch(error => error.message)
+    """)
+    assert 'signed' in result['result'].get('value', ''), result
     session.close()
     wait_for(lambda: tap_text(r'Got it'), 30, 'the post-install dialog')
     uninstall(addon_id)
@@ -382,20 +406,33 @@ def main():
             document.addEventListener("visibilitychange", answer);
             onload = () => requestAnimationFrame(answer);
         </script>''')
+        Path(tmp, 'cancel.html').write_text('<!doctype html><title>Cancel sign-in</title>')
         # Not test*.xpi, which downloaded() counts.
         Path(tmp, 'broken.xpi').write_bytes(xpi(root, broken=True))
         Path(tmp, 'no-id.xpi').write_bytes(xpi(root, gecko_id=None))
         Path(tmp, 'unsigned.xpi').write_bytes(
-            xpi(root, gecko_id=UNSIGNED_GECKO_ID, signed=False))
+            xpi(root, gecko_id=UNSIGNED_GECKO_ID, signed=False, permissions=['identity']))
         names = ('test', 'broken', 'no-id', 'unsigned')
         for name in names:
             write_page(tmp, f'{name}.xpi')
         server = serve(tmp)
         port = server.server_address[1]
         adb('reverse', f'tcp:{port}', f'tcp:{port}')
+        # Record even a speculative connection that sends no HTTP bytes.
+        connections = []
+
+        class Callback(socketserver.BaseRequestHandler):
+            def handle(self):
+                connections.append(self.client_address)
+
+        sink = socketserver.TCPServer(('127.0.0.1', 0), Callback)
+        threading.Thread(target=sink.serve_forever, daemon=True).start()
+        callback_port = f'tcp:{sink.server_address[1]}'
+        adb('reverse', callback_port, callback_port)
         adb('push', str(root), DEVICE_ROOT)
         Path(keys, 'command-line').write_text(
-            f'_ --firefox-add-ons-signature-root={DEVICE_ROOT}\n')
+            f'_ --firefox-add-ons-signature-root={DEVICE_ROOT} '
+            f'--host-resolver-rules="MAP *.allizom.org 127.0.0.1:{sink.server_address[1]}"\n')
         adb('push', str(Path(keys, 'command-line')), COMMAND_LINE)
         shell(f'chmod 644 {COMMAND_LINE} {DEVICE_ROOT}')
         # Its next start reads the command line.
@@ -434,6 +471,10 @@ def main():
             shell(f'rm -f {COMMAND_LINE} {DEVICE_ROOT}')
             adb('reverse', '--remove', f'tcp:{port}')
             server.shutdown()
+            adb('reverse', '--remove', callback_port)
+            sink.shutdown()
+            sink.server_close()
+        assert not connections, f'Connections to the callback host: {connections}'
     print(f'{args.repeat + 3 - failures} of {args.repeat + 3} passed')
     sys.exit(1 if failures else 0)
 
