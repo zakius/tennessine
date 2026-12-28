@@ -205,7 +205,7 @@ def check_extensions(app):
     raise AssertionError('uBlock did not block the ad')
 
 
-def launch(app_id):
+def launch(app_id, display_mode=3):  # standalone
     shell(f'am force-stop {PACKAGE}')
     # As its shortcut does, through the launcher that only the browser itself
     # may start, which takes no MAC (WebappLauncherActivity).
@@ -214,7 +214,7 @@ def launch(app_id):
           f' -a {extra}webapps.WebappManager.ACTION_START_SECURE_WEBAPP'
           f' --es {extra}webapp_id {app_id} --es {extra}webapp_url {ORIGIN}/app/'
           f' --es {extra}webapp_scope {ORIGIN}/app/ --es {extra}webapp_name {NAME}'
-          f' --es {extra}webapp_short_name {NAME} --ei {extra}webapp_display_mode 3'
+          f' --es {extra}webapp_short_name {NAME} --ei {extra}webapp_display_mode {display_mode}'
           f' --ei {extra}webapp_source 7 --ei {extra}webapp_shortcut_version 3')
     app_url = f'{ORIGIN}/app/'
     target = wait_for(lambda: next((t for t in targets()
@@ -235,7 +235,7 @@ def first_launch(app_id):
     # Keep Android's ownership and SELinux context on the preferences file.
     shell(f"if [ -f '{prefs}' ]; then prefs=$(sed '/extensions_notice_shown/d' '{prefs}')"
           f" && echo \"$prefs\" > '{prefs}'; fi")
-    app = launch(app_id)
+    app = launch(app_id, display_mode=2)  # minimal UI, including the header in desktop windows
     try:
         wait_for(lambda: shows_text(NOTICE), 15, 'the extensions notice')
         assert tap_text('(?i)open in tennessine'), 'no button to open the app in tennessine'
