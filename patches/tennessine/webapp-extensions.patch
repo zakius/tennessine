@@ -1,0 +1,147 @@
+# Installed web apps share the profile's content scripts and request filtering already.
+# Use Chromium's extensions toolbar in minimal-UI app headers too. Standalone apps keep
+# their full page. Offer a regular tennessine tab once per app, even if another browser
+# is the system default.
+# Our own code, written for tennessine.
+--- a/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebappDataStorage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebappDataStorage.java
+@@ -138,6 +138,13 @@
+     private final String mId;
+     private final SharedPreferences mPreferences;
+ 
++    boolean takeExtensionsNotice() {
++        String key = "extensions_notice_shown";
++        if (mPreferences.getBoolean(key, false)) return false;
++        mPreferences.edit().putBoolean(key, true).apply();
++        return true;
++    }
++
+     /**
+      * Called after data has been retrieved from storage.
+      *
+--- a/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebappActivityCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebappActivityCoordinator.java
+@@ -44,6 +44,9 @@
+ 
+                     if (storage != null) {
+                         updateStorage(storage);
++                        if (mActivity instanceof WebappActivity app && storage.takeExtensionsNotice()) {
++                            app.showExtensionsNotice();
++                        }
+                     }
+                 });
+ 
+--- a/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebappActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebappActivity.java
+@@ -23,6 +23,7 @@
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
++import org.chromium.chrome.browser.IntentHandler;
+ import org.chromium.chrome.browser.app.metrics.LaunchCauseMetrics;
+ import org.chromium.chrome.browser.browserservices.intents.BrowserServicesIntentDataProvider;
+ import org.chromium.chrome.browser.browserservices.intents.WebApkExtras;
+@@ -30,7 +31,11 @@
+ import org.chromium.chrome.browser.browserservices.intents.WebappInfo;
+ import org.chromium.chrome.browser.browserservices.intents.WebappIntentUtils;
+ import org.chromium.chrome.browser.customtabs.BaseCustomTabActivity;
++import org.chromium.chrome.browser.document.ChromeLauncherActivity;
++import org.chromium.chrome.browser.ui.messages.snackbar.Snackbar;
++import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
+ import org.chromium.components.browser_ui.util.motion.MotionEventInfo;
++import org.chromium.components.embedder_support.util.UrlUtilities;
+ import org.chromium.ui.util.ColorUtils;
+ 
+ /** Displays a webapp in a nearly UI-less Chrome (InfoBars still appear). */
+@@ -107,6 +112,30 @@
+         return webApkPackageName != null && !webApkPackageName.startsWith(WEBAPK_PACKAGE_PREFIX);
+     }
+ 
++    void showExtensionsNotice() {
++        var controller = new SnackbarManager.SnackbarController() {
++            @Override
++            public void onAction(@Nullable Object data) {
++                var tab = getActivityTab();
++                if (tab == null || !UrlUtilities.isHttpOrHttps(tab.getUrl())) return;
++                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(tab.getUrl().getSpec()));
++                intent.setClass(WebappActivity.this, ChromeLauncherActivity.class);
++                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++                intent.putExtra(IntentHandler.EXTRA_FROM_OPEN_IN_BROWSER, true);
++                startActivity(intent);
++            }
++        };
++        getSnackbarManager().showSnackbar(
++                Snackbar.make(
++                                getString(R.string.webapp_extensions_notice),
++                                controller,
++                                Snackbar.TYPE_ACTION,
++                                Snackbar.UMA_UNKNOWN)
++                        .setDefaultLines(false)
++                        .setDuration(15000)
++                        .setAction(getString(R.string.webapp_open_in_tennessine), null));
++    }
++
+     @Override
+     public void onStopWithNative() {
+         super.onStopWithNative();
+--- a/chrome/browser/ui/android/strings/tennessine_strings.grdp
++++ b/chrome/browser/ui/android/strings/tennessine_strings.grdp
+@@ -62,4 +62,10 @@
+   <message name="IDS_SETUP_DEFAULT_ALREADY" desc="Setup, Default browser page: under the disabled Make default button, when the browser is already Android's default browser.">
+     tennessine is already your default browser.
+   </message>
++  <message name="IDS_WEBAPP_EXTENSIONS_NOTICE" desc="One-time notice when opening an installed web app">
++    Your extensions run here too. To set them up, open this page in tennessine
++  </message>
++  <message name="IDS_WEBAPP_OPEN_IN_TENNESSINE" desc="Opens the installed app's current page in a normal browser tab">
++    Open in tennessine
++  </message>
+ </grit-part>
+--- a/chrome/browser/ui/android/web_app_header/java/src/org/chromium/chrome/browser/ui/web_app_header/WebAppHeaderUtils.java
++++ b/chrome/browser/ui/android/web_app_header/java/src/org/chromium/chrome/browser/ui/web_app_header/WebAppHeaderUtils.java
+@@ -113,7 +113,7 @@
+         @DisplayMode.EnumType int displayMode = intentDataProvider.getResolvedDisplayMode();
+ 
+         boolean isTrustedWebApp =
+-                intentDataProvider.isWebApkActivity() || intentDataProvider.isTrustedWebActivity();
++                intentDataProvider.isWebappOrWebApkActivity() || intentDataProvider.isTrustedWebActivity();
+         return isTrustedWebApp && displayMode == DisplayMode.MINIMAL_UI && isMinimalUiEnabled();
+     }
+ 
+--- a/chrome/browser/ui/android/web_app_header/java/src/org/chromium/chrome/browser/ui/web_app_header/WebAppHeaderLayoutCoordinator.java
++++ b/chrome/browser/ui/android/web_app_header/java/src/org/chromium/chrome/browser/ui/web_app_header/WebAppHeaderLayoutCoordinator.java
+@@ -203,7 +203,7 @@
+             TabModelSelector tabModelSelector,
+             TabCreator tabCreator,
+             ModalDialogManager modalDialogManager) {
+-        assert browserServicesIntentDataProvider.isWebApkActivity()
++        assert browserServicesIntentDataProvider.isWebappOrWebApkActivity()
+                 || browserServicesIntentDataProvider.isTrustedWebActivity();
+ 
+         mBrowserServicesIntentDataProvider = browserServicesIntentDataProvider;
+@@ -355,6 +355,7 @@
+         }
+ 
+         initMenuButton();
++        initExtensionsToolbar();
+         mMediator.setOnButtonBottomInsetChanged(this::onButtonBottomInsetChanged);
+         // Determine width of initialized UI controls.
+         mUIControlsMinWidthPx = calculateUIControlsMinWidth();
+@@ -601,7 +602,7 @@
+ 
+     private void initExtensionsToolbar() {
+         assert mExtensionsToolbarCoordinator == null;
+-        if (!mIsTWA || mView == null) return;
++        if (mView == null) return;
+ 
+         mChromeAndroidTaskSupplier.onAvailable(
+                 (task) -> {
+@@ -686,8 +687,6 @@
+                             /* isWebApp= */ true);
+             mMenuButtonCoordinator.setMenuButton(
+                     mMenuButtonContainer.findViewById(R.id.menu_button_wrapper));
+-
+-            initExtensionsToolbar();
+         }
+     }
+ 

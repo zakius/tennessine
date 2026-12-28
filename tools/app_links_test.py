@@ -59,7 +59,7 @@ from pathlib import Path
 
 from screenshots import ADB, DATA, PACKAGE, UBLOCK, Devtools, adb, shell, tap
 from ublock_test import filters
-from xpi_install_test import tap_text, targets, wait_for, wait_loaded
+from xpi_install_test import shows_text, tap_text, targets, wait_for, wait_loaded
 
 PORT = 8123
 ORIGIN = f'http://localhost:{PORT}'
@@ -191,14 +191,21 @@ def check_extensions(app):
     request = next(event['params']['requestId'] for event in app.events
                    if event['method'] == 'Network.requestWillBeSent'
                    and event['params']['request']['url'] == url)
-    errors = [event['params']['errorText'] for event in app.events
-              if event['method'] == 'Network.loadingFailed' and event['params']['requestId'] == request]
-    assert 'net::ERR_BLOCKED_BY_CLIENT' in errors, f'uBlock did not block the ad: {errors}'
+    # uBlock can also redirect the request to its own empty resource.
+    for event in app.events:
+        params = event['params']
+        if params.get('requestId') != request:
+            continue
+        if (event['method'] == 'Network.requestWillBeSent'
+                and params['request']['url'].startswith('data:text/plain;base64,')):
+            return
+        if (event['method'] == 'Network.loadingFailed'
+                and params['errorText'] == 'net::ERR_BLOCKED_BY_CLIENT'):
+            return
+    raise AssertionError('uBlock did not block the ad')
 
 
-def open_window(app_id):
-    """Starts the app and taps its page, which opens a new window; returns a
-    DevTools session with the new window, and its target id."""
+def launch(app_id):
     shell(f'am force-stop {PACKAGE}')
     # As its shortcut does, through the launcher that only the browser itself
     # may start, which takes no MAC (WebappLauncherActivity).
@@ -215,9 +222,39 @@ def open_window(app_id):
                       30, 'the app')
     app = Devtools(target['webSocketDebuggerUrl'])
     wait_loaded(app, app_url)
+    return app
+
+
+NOTICE = 'Your extensions run here too'
+
+
+def first_launch(app_id):
+    """Reset just the test app's notice when reusing an existing shortcut."""
+    assert re.fullmatch(r'[a-zA-Z0-9._-]+', app_id), app_id
+    prefs = f'{DATA}/shared_prefs/webapp_{app_id}.xml'
+    # Keep Android's ownership and SELinux context on the preferences file.
+    shell(f"if [ -f '{prefs}' ]; then prefs=$(sed '/extensions_notice_shown/d' '{prefs}')"
+          f" && echo \"$prefs\" > '{prefs}'; fi")
+    app = launch(app_id)
+    try:
+        wait_for(lambda: shows_text(NOTICE), 15, 'the extensions notice')
+        assert tap_text('(?i)open in tennessine'), 'no button to open the app in tennessine'
+        wait_for(lambda: 'ChromeTabbedActivity' in shell(
+            'dumpsys activity activities | grep ResumedActivity || true'), 15, 'tennessine in front')
+        wait_for(lambda: sum(t['type'] == 'page' and t['url'] == f'{ORIGIN}/app/'
+                             for t in targets()) >= 2, 15, 'the app page in a browser tab')
+    finally:
+        app.close()
+
+
+def open_window(app_id):
+    """Starts the app and taps its page, which opens a new window; returns a
+    DevTools session with the new window, and its target id."""
+    app = launch(app_id)
     check_extensions(app)
     app.close()
     time.sleep(3)  # its first paint
+    assert not shows_text(NOTICE), "the extensions notice appeared again"
     width, height = map(int, shell('wm size').split()[-1].split('x'))
     shell(f'input tap {width // 2} {height // 2}')
     url = f'{ORIGIN}/app/window.html'
@@ -318,6 +355,7 @@ def main():
         try:
             ids = install_app()
             set_rule(ids)
+            first_launch(ids[0])
             for name, case in (('push after a touch scroll', run_push),
                                ('script link click', run_click)):
                 print(name)
