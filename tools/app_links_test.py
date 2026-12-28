@@ -210,6 +210,7 @@ def check_extensions(app):
 
     wait_for(blocked, 10, 'uBlock to block the ad', slow_start=0)
 
+
 def launch(app_id, display_mode=3):  # standalone
     shell(f'am force-stop {PACKAGE}')
     # As its shortcut does, through the launcher that only the browser itself
@@ -240,7 +241,7 @@ def first_launch(app_id):
     # Keep Android's ownership and SELinux context on the preferences file.
     shell(f"if [ -f '{prefs}' ]; then prefs=$(sed '/extensions_notice_shown/d' '{prefs}')"
           f" && echo \"$prefs\" > '{prefs}'; fi")
-    app = launch(app_id, display_mode=2)  # minimal UI, including the header in desktop windows
+    app = launch(app_id)
     try:
         wait_for(lambda: shows_text(NOTICE), 15, 'the extensions notice')
         # A restored tab from installation could have the original URL.
@@ -252,6 +253,19 @@ def first_launch(app_id):
             'dumpsys activity activities | grep ResumedActivity || true'), 15, 'tennessine in front')
         wait_for(lambda: sum(t['type'] == 'page' and t['url'] == url
                              for t in targets()) >= 2, 15, 'the app page in a browser tab')
+    finally:
+        app.close()
+
+
+def check_actions(app_id):
+    """The minimal UI toolbar opens a real extension action, including on a phone."""
+    app = launch(app_id, display_mode=2)
+    try:
+        wait_for(filters, 60, 'uBlock to load its filters')
+        wait_for(lambda: tap(resource_id='extensions_menu_button'), 15, 'the app extensions button')
+        wait_for(lambda: tap_text('uBlock Origin'), 15, 'uBlock in the app extensions menu')
+        wait_for(lambda: any(t['url'].startswith(f'chrome-extension://{UBLOCK}/popup')
+                             for t in targets()), 15, 'the uBlock popup in the app')
     finally:
         app.close()
 
@@ -365,6 +379,7 @@ def main():
             ids = install_app()
             set_rule(ids)
             first_launch(ids[0])
+            check_actions(ids[0])
             for name, case in (('push after a touch scroll', run_push),
                                ('script link click', run_click)):
                 print(name)
