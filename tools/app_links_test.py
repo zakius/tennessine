@@ -238,10 +238,14 @@ def first_launch(app_id):
     app = launch(app_id, display_mode=2)  # minimal UI, including the header in desktop windows
     try:
         wait_for(lambda: shows_text(NOTICE), 15, 'the extensions notice')
+        # A restored tab from installation could have the original URL.
+        url = f'{ORIGIN}/app/?notice={time.time_ns()}'
+        evaluate(app, f'history.replaceState(null, "", "{url}")')
+        wait_for(lambda: evaluate(app, 'location.href') == url, 5, 'the unique app URL')
         assert tap_text('(?i)open in tennessine'), 'no button to open the app in tennessine'
         wait_for(lambda: 'ChromeTabbedActivity' in shell(
             'dumpsys activity activities | grep ResumedActivity || true'), 15, 'tennessine in front')
-        wait_for(lambda: sum(t['type'] == 'page' and t['url'] == f'{ORIGIN}/app/'
+        wait_for(lambda: sum(t['type'] == 'page' and t['url'] == url
                              for t in targets()) >= 2, 15, 'the app page in a browser tab')
     finally:
         app.close()
