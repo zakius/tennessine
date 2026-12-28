@@ -57,8 +57,9 @@ import threading
 import time
 from pathlib import Path
 
-from screenshots import ADB, DATA, PACKAGE, Devtools, adb, shell, tap
-from xpi_install_test import tap_text, targets, wait_for, wait_loaded
+from screenshots import ADB, DATA, PACKAGE, UBLOCK, Devtools, adb, shell, tap
+from ublock_test import filters
+from xpi_install_test import shows_text, tap_text, targets, wait_for, wait_loaded
 
 PORT = 8123
 ORIGIN = f'http://localhost:{PORT}'
@@ -177,9 +178,39 @@ def opened(uid):
             and f'from uid {uid} ' in line and f'cmp={PACKAGE}/' not in line]
 
 
-def open_window(app_id):
-    """Starts the app and taps its page, which opens a new window; returns a
-    DevTools session with the new window, and its target id."""
+def check_extensions(app):
+    """The installed app gets uBlock's content script and request blocking (#96)."""
+    app.call('Runtime.enable')
+    worlds = [event['params']['context']['origin'] for event in app.events
+              if event['method'] == 'Runtime.executionContextCreated']
+    assert f'chrome-extension://{UBLOCK}' in worlds, f'no uBlock content script in {worlds}'
+    app.call('Network.enable')
+    url = 'https://ad.doubleclick.net/adi/app-test'
+    app.call('Runtime.evaluate', expression=f'fetch("{url}").catch(() => null)', awaitPromise=True)
+
+    def blocked():
+        # Keep draining DevTools events if loadingFailed follows the fetch reply.
+        evaluate(app, 'document.readyState')
+        request = None
+        for event in app.events:
+            params = event['params']
+            if event['method'] == 'Network.requestWillBeSent' and params['request']['url'] == url:
+                request = params['requestId']
+            if request is None or params.get('requestId') != request:
+                continue
+            # uBlock can also redirect the request to its own empty resource.
+            if (event['method'] == 'Network.requestWillBeSent'
+                    and params['request']['url'].startswith('data:text/plain;base64,')):
+                return True
+            if (event['method'] == 'Network.loadingFailed'
+                    and params['errorText'] == 'net::ERR_BLOCKED_BY_CLIENT'):
+                return True
+        return False
+
+    wait_for(blocked, 10, 'uBlock to block the ad', slow_start=0)
+
+
+def launch(app_id, display_mode=3):  # standalone
     shell(f'am force-stop {PACKAGE}')
     # As its shortcut does, through the launcher that only the browser itself
     # may start, which takes no MAC (WebappLauncherActivity).
@@ -188,7 +219,7 @@ def open_window(app_id):
           f' -a {extra}webapps.WebappManager.ACTION_START_SECURE_WEBAPP'
           f' --es {extra}webapp_id {app_id} --es {extra}webapp_url {ORIGIN}/app/'
           f' --es {extra}webapp_scope {ORIGIN}/app/ --es {extra}webapp_name {NAME}'
-          f' --es {extra}webapp_short_name {NAME} --ei {extra}webapp_display_mode 3'
+          f' --es {extra}webapp_short_name {NAME} --ei {extra}webapp_display_mode {display_mode}'
           f' --ei {extra}webapp_source 7 --ei {extra}webapp_shortcut_version 3')
     app_url = f'{ORIGIN}/app/'
     target = wait_for(lambda: next((t for t in targets()
@@ -196,8 +227,68 @@ def open_window(app_id):
                       30, 'the app')
     app = Devtools(target['webSocketDebuggerUrl'])
     wait_loaded(app, app_url)
+    return app
+
+
+NOTICE = 'Your extensions run here too'
+
+
+def first_launch(app_id):
+    """Reset just the test app's notice when reusing an existing shortcut."""
+    assert re.fullmatch(r'[a-zA-Z0-9._-]+', app_id), app_id
+    prefs = f'{DATA}/shared_prefs/webapp_{app_id}.xml'
+    # Keep Android's ownership and SELinux context on the preferences file.
+    shell(f"if [ -f '{prefs}' ]; then prefs=$(sed '/extensions_notice_shown/d' '{prefs}')"
+          f" && echo \"$prefs\" > '{prefs}'; fi")
+    app = launch(app_id)
+    try:
+        wait_for(lambda: shows_text(NOTICE), 15, 'the extensions notice')
+        # A restored tab from installation could have the original URL.
+        url = f'{ORIGIN}/app/?notice={time.time_ns()}'
+        evaluate(app, f'history.replaceState(null, "", "{url}")')
+        wait_for(lambda: evaluate(app, 'location.href') == url, 5, 'the unique app URL')
+        assert tap_text('(?i)open in tennessine'), 'no button to open the app in tennessine'
+        wait_for(lambda: 'ChromeTabbedActivity' in shell(
+            'dumpsys activity activities | grep ResumedActivity || true'), 15, 'tennessine in front')
+        wait_for(lambda: sum(t['type'] == 'page' and t['url'] == url
+                             for t in targets()) >= 2, 15, 'the app page in a browser tab')
+    finally:
+        app.close()
+
+
+def check_actions(app_id):
+    """The minimal UI toolbar opens a real extension action, including on a phone."""
+    app = launch(app_id, display_mode=2)
+    try:
+        wait_for(filters, 60, 'uBlock to load its filters')
+        wait_for(lambda: tap(resource_id='extensions_menu_button'), 15, 'the app extensions button')
+        wait_for(lambda: tap_text('uBlock Origin'), 15, 'uBlock in the app extensions menu')
+        wait_for(lambda: any(t['url'].startswith(f'chrome-extension://{UBLOCK}/popup')
+                             for t in targets()), 15, 'the uBlock popup in the app')
+    finally:
+        app.close()
+
+
+def open_window(app_id):
+    """Starts the app and taps its page, which opens a new window; returns a
+    DevTools session with the new window, and its target id."""
+    app = launch(app_id)
+    # Watch before waiting for uBlock. Loading the filters can outlast the notice.
+    start = time.monotonic()
+
+    def started():
+        try:
+            xml = shell('uiautomator dump /sdcard/ui.xml && cat /sdcard/ui.xml')
+        except subprocess.CalledProcessError:
+            return False
+        if '<hierarchy' not in xml:
+            return False
+        assert NOTICE not in xml, 'the extensions notice appeared again'
+        return time.monotonic() - start >= 8 and filters()
+
+    wait_for(started, 60, 'uBlock to load its filters on relaunch')
+    check_extensions(app)
     app.close()
-    time.sleep(3)  # its first paint
     width, height = map(int, shell('wm size').split()[-1].split('x'))
     shell(f'input tap {width // 2} {height // 2}')
     url = f'{ORIGIN}/app/window.html'
@@ -298,6 +389,8 @@ def main():
         try:
             ids = install_app()
             set_rule(ids)
+            first_launch(ids[0])
+            check_actions(ids[0])
             for name, case in (('push after a touch scroll', run_push),
                                ('script link click', run_click)):
                 print(name)
