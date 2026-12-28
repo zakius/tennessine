@@ -1,5 +1,5 @@
 # Installed web apps share the profile's content scripts and request filtering already.
-# Use Chromium's extensions toolbar in minimal-UI app headers too. Standalone apps keep
+# Use Chromium's extensions toolbar in minimal-UI app windows too. Standalone apps keep
 # their full page. Offer a regular tennessine tab once per app, even if another browser
 # is the system default.
 # Our own code, written for tennessine.
@@ -100,14 +100,35 @@
 +    Open in tennessine
 +  </message>
  </grit-part>
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1365,6 +1365,7 @@
+   "java/src/org/chromium/chrome/browser/webapps/WebApkUpdateTask.java",
+   "java/src/org/chromium/chrome/browser/webapps/WebappActionsNotificationManager.java",
+   "java/src/org/chromium/chrome/browser/webapps/WebappActivity.java",
++  "java/src/org/chromium/chrome/browser/webapps/WebappExtensions.java",
+   "java/src/org/chromium/chrome/browser/webapps/WebappActivityCoordinator.java",
+   "java/src/org/chromium/chrome/browser/webapps/WebappAuthenticator.java",
+   "java/src/org/chromium/chrome/browser/webapps/WebappDataStorage.java",
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1365,6 +1365,7 @@
+   "java/src/org/chromium/chrome/browser/webapps/WebApkUpdateTask.java",
+   "java/src/org/chromium/chrome/browser/webapps/WebappActionsNotificationManager.java",
+   "java/src/org/chromium/chrome/browser/webapps/WebappActivity.java",
++  "java/src/org/chromium/chrome/browser/webapps/WebappExtensions.java",
+   "java/src/org/chromium/chrome/browser/webapps/WebappActivityCoordinator.java",
+   "java/src/org/chromium/chrome/browser/webapps/WebappAuthenticator.java",
+   "java/src/org/chromium/chrome/browser/webapps/WebappDataStorage.java",
 --- a/chrome/browser/ui/android/web_app_header/java/src/org/chromium/chrome/browser/ui/web_app_header/WebAppHeaderUtils.java
 +++ b/chrome/browser/ui/android/web_app_header/java/src/org/chromium/chrome/browser/ui/web_app_header/WebAppHeaderUtils.java
-@@ -113,7 +113,7 @@
+@@ -113,7 +113,8 @@
          @DisplayMode.EnumType int displayMode = intentDataProvider.getResolvedDisplayMode();
  
          boolean isTrustedWebApp =
 -                intentDataProvider.isWebApkActivity() || intentDataProvider.isTrustedWebActivity();
-+                intentDataProvider.isWebappOrWebApkActivity() || intentDataProvider.isTrustedWebActivity();
++                intentDataProvider.isWebappOrWebApkActivity()
++                        || intentDataProvider.isTrustedWebActivity();
          return isTrustedWebApp && displayMode == DisplayMode.MINIMAL_UI && isMinimalUiEnabled();
      }
  
@@ -122,29 +143,187 @@
                  || browserServicesIntentDataProvider.isTrustedWebActivity();
  
          mBrowserServicesIntentDataProvider = browserServicesIntentDataProvider;
-@@ -355,6 +355,7 @@
-         }
- 
-         initMenuButton();
-+        initExtensionsToolbar();
-         mMediator.setOnButtonBottomInsetChanged(this::onButtonBottomInsetChanged);
-         // Determine width of initialized UI controls.
-         mUIControlsMinWidthPx = calculateUIControlsMinWidth();
-@@ -601,7 +602,7 @@
- 
-     private void initExtensionsToolbar() {
-         assert mExtensionsToolbarCoordinator == null;
--        if (!mIsTWA || mView == null) return;
-+        if (mView == null) return;
- 
-         mChromeAndroidTaskSupplier.onAvailable(
-                 (task) -> {
-@@ -686,8 +687,6 @@
-                             /* isWebApp= */ true);
-             mMenuButtonCoordinator.setMenuButton(
-                     mMenuButtonContainer.findViewById(R.id.menu_button_wrapper));
--
--            initExtensionsToolbar();
-         }
+@@ -266,9 +266,21 @@
+         mTabSupplier.addSyncObserverAndPostIfNonNull(mOnTabUpdate);
      }
  
++    private @Nullable Callback<@Nullable ViewStub> mExtensionSlot;
++
++    public void setExtensionSlotCallback(Callback<@Nullable ViewStub> callback) {
++        mExtensionSlot = callback;
++        var state = mDesktopWindowStateManager.getAppHeaderState();
++        if (state != null) onAppHeaderStateChanged(state);
++    }
++
+     @Override
+     public void onAppHeaderStateChanged(AppHeaderState newState) {
+         ensureInitialized();
++        if (mExtensionSlot != null && mView != null) {
++            mExtensionSlot.onResult(newState.isInDesktopWindow()
++                    ? mView.findViewById(R.id.extensions_toolbar_container_stub) : null);
++        }
+     }
+ 
+     private void onTabUpdate(@Nullable Tab tab) {
+@@ -384,7 +396,7 @@
+ 
+         if (!shouldShowAppName()) return;
+ 
+-        if (mBrowserServicesIntentDataProvider.isWebApkActivity()) {
++        if (mBrowserServicesIntentDataProvider.isWebappOrWebApkActivity()) {
+             setAppName(WebAppHeaderUtils.getWebApkName(mBrowserServicesIntentDataProvider));
+             return;
+         }
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/BaseCustomTabRootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/BaseCustomTabRootUiCoordinator.java
+@@ -16,6 +16,7 @@
+ import android.text.TextUtils;
+ import android.text.format.DateUtils;
+ import android.view.View;
++import android.widget.FrameLayout;
+ import android.widget.RelativeLayout;
+ 
+ import androidx.annotation.ColorInt;
+@@ -34,6 +35,7 @@
+ import org.chromium.base.supplier.OneshotSupplier;
+ import org.chromium.base.supplier.OneshotSupplierImpl;
+ import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
++import org.chromium.blink.mojom.DisplayMode;
+ import org.chromium.build.annotations.EnsuresNonNull;
+ import org.chromium.build.annotations.MonotonicNonNull;
+ import org.chromium.build.annotations.NullMarked;
+@@ -101,6 +103,7 @@
+ import org.chromium.chrome.browser.tabmodel.TabCreatorManager;
+ import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+ import org.chromium.chrome.browser.toolbar.adaptive.AdaptiveToolbarBehavior;
++import org.chromium.chrome.browser.toolbar.extensions.ExtensionsToolbarCoordinator;
+ import org.chromium.chrome.browser.toolbar.menu_button.MenuButtonCoordinator.VisibilityDelegate;
+ import org.chromium.chrome.browser.ui.RootUiCoordinator;
+ import org.chromium.chrome.browser.ui.appmenu.AppMenuBlocker;
+@@ -108,6 +111,7 @@
+ import org.chromium.chrome.browser.ui.appmenu.AppMenuDelegate;
+ import org.chromium.chrome.browser.ui.appmenu.AppMenuHandler;
+ import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTask;
++import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeatureKey;
+ import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeController;
+ import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeUtils;
+ import org.chromium.chrome.browser.ui.edge_to_edge.NoOpTopInsetProvider;
+@@ -116,6 +120,7 @@
+ import org.chromium.chrome.browser.ui.system.StatusBarColorController.StatusBarColorProvider;
+ import org.chromium.chrome.browser.ui.web_app_header.WebAppHeaderLayoutCoordinator;
+ import org.chromium.chrome.browser.ui.web_app_header.WebAppHeaderUtils;
++import org.chromium.chrome.browser.webapps.WebappExtensions;
+ import org.chromium.components.browser_ui.desktop_windowing.DesktopWindowStateManager;
+ import org.chromium.components.browser_ui.widget.MenuOrKeyboardActionController;
+ import org.chromium.components.feature_engagement.Tracker;
+@@ -752,9 +757,9 @@
+                         mIntentDataProvider.get());
+ 
+         final var intentDataProvider = mIntentDataProvider.get();
+-        if (WebAppHeaderUtils.isWebAppHeaderEnabled(intentDataProvider)) {
+-            final var desktopWindowStateManager = getDesktopWindowStateManager();
+-            assert desktopWindowStateManager != null;
++        boolean minimalApp = intentDataProvider.isWebappOrWebApkActivity()
++                && intentDataProvider.getResolvedDisplayMode() == DisplayMode.MINIMAL_UI;
++        if (minimalApp || WebAppHeaderUtils.isWebAppHeaderEnabled(intentDataProvider)) {
+ 
+             OneshotSupplierImpl<AppMenuCoordinator> appMenuSupplier = new OneshotSupplierImpl<>();
+             assert mAppMenuCoordinator != null;
+@@ -841,38 +846,65 @@
+                         public void launchNtp(@TabLaunchType int type) {}
+                     };
+ 
+-            mWebAppHeaderLayoutCoordinator =
+-                    new WebAppHeaderLayoutCoordinator(
+-                            mActivity,
+-                            mActivity.findViewById(R.id.web_app_header_layout),
+-                            desktopWindowStateManager,
+-                            mActivityTabProvider.asObservable(),
+-                            webAppThemeColorProvider,
+-                            intentDataProvider,
+-                            getScrimManager(),
+-                            (tab) -> {
+-                                Intent fullHistoryIntent = new Intent(Intent.ACTION_MAIN);
+-                                fullHistoryIntent.setClass(mActivity, ChromeLauncherActivity.class);
+-                                fullHistoryIntent.putExtra(IntentHandler.EXTRA_OPEN_HISTORY, true);
+-                                IntentUtils.addTrustedIntentExtras(fullHistoryIntent);
+-                                mActivity.startActivity(fullHistoryIntent);
+-                            },
+-                            this::setHeaderAsOverlay,
+-                            mBrowserControlsManager,
+-                            appMenuSupplier,
+-                            mBrowserControlsManager.getBrowserVisibilityDelegate(),
+-                            mWindowAndroid,
+-                            () -> {
+-                                var holder = mCompositorViewHolderSupplier.get();
+-                                assumeNonNull(holder);
+-                                holder.requestFocus();
+-                            },
+-                            mClientPackageName,
+-                            mChromeAndroidTaskSupplier,
+-                            mTabModelSelectorSupplier.asNonNull().get(),
+-                            browserTabCreator,
+-                            mModalDialogManagerSupplier.get());
+-            mBrowserControlsManager.addObserver(mWebAppHeaderLayoutCoordinator);
++            FrameLayout bar = mActivity.findViewById(R.id.location_bar_frame_layout);
++            var actions = minimalApp ? new WebappExtensions(bar) : null;
++            if (actions != null) {
++                mChromeAndroidTaskSupplier.onAvailable(task -> {
++                    if (mActivity == null || mActivity.isDestroyed()) return;
++                    var selector = mTabModelSelectorSupplier.asNonNull().get();
++                    var model = selector.getCurrentModel();
++                    if (model == null || model.getProfile() == null) return;
++                    var profile = model.getProfile();
++                    var key = new ChromeAndroidTaskFeatureKey(
++                            ExtensionsToolbarCoordinator.class, profile, mWindowAndroid);
++                    actions.setCoordinator((ExtensionsToolbarCoordinator) task.addFeature(key,
++                            () -> ExtensionsToolbarCoordinator.maybeCreate(
++                                    mActivity, actions.getStub(), mWindowAndroid, task, profile,
++                                    mActivityTabProvider.asObservable(), browserTabCreator,
++                                    webAppThemeColorProvider, bar, null, null, selector,
++                                    mModalDialogManagerSupplier.get(),
++                                    () -> actions.setCoordinator(null), () -> {}, true)));
++                });
++            }
++            if (WebAppHeaderUtils.isWebAppHeaderEnabled(intentDataProvider)) {
++                final var desktopWindowStateManager = getDesktopWindowStateManager();
++                assert desktopWindowStateManager != null;
++                mWebAppHeaderLayoutCoordinator =
++                        new WebAppHeaderLayoutCoordinator(
++                                mActivity,
++                                mActivity.findViewById(R.id.web_app_header_layout),
++                                desktopWindowStateManager,
++                                mActivityTabProvider.asObservable(),
++                                webAppThemeColorProvider,
++                                intentDataProvider,
++                                getScrimManager(),
++                                (tab) -> {
++                                    Intent fullHistoryIntent = new Intent(Intent.ACTION_MAIN);
++                                    fullHistoryIntent.setClass(mActivity, ChromeLauncherActivity.class);
++                                    fullHistoryIntent.putExtra(IntentHandler.EXTRA_OPEN_HISTORY, true);
++                                    IntentUtils.addTrustedIntentExtras(fullHistoryIntent);
++                                    mActivity.startActivity(fullHistoryIntent);
++                                },
++                                this::setHeaderAsOverlay,
++                                mBrowserControlsManager,
++                                appMenuSupplier,
++                                mBrowserControlsManager.getBrowserVisibilityDelegate(),
++                                mWindowAndroid,
++                                () -> {
++                                    var holder = mCompositorViewHolderSupplier.get();
++                                    assumeNonNull(holder);
++                                    holder.requestFocus();
++                                },
++                                mClientPackageName,
++                                mChromeAndroidTaskSupplier,
++                                mTabModelSelectorSupplier.asNonNull().get(),
++                                browserTabCreator,
++                                mModalDialogManagerSupplier.get());
++                if (actions != null) {
++                    mWebAppHeaderLayoutCoordinator.setExtensionSlotCallback(actions::setHeader);
++                }
++                mBrowserControlsManager.addObserver(mWebAppHeaderLayoutCoordinator);
++            }
+         }
+         if (DesktopPopupHeaderUtils.isDesktopPopupHeaderEnabled(intentDataProvider)) {
+             final var desktopWindowStateManager = getDesktopWindowStateManager();
