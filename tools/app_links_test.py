@@ -180,7 +180,6 @@ def opened(uid):
 
 def check_extensions(app):
     """The installed app gets uBlock's content script and request blocking (#96)."""
-    wait_for(filters, 60, 'uBlock to load its filters')
     app.call('Runtime.enable')
     worlds = [event['params']['context']['origin'] for event in app.events
               if event['method'] == 'Runtime.executionContextCreated']
@@ -274,12 +273,16 @@ def open_window(app_id):
     """Starts the app and taps its page, which opens a new window; returns a
     DevTools session with the new window, and its target id."""
     app = launch(app_id)
+    # Watch before waiting for uBlock. Loading the filters can outlast the notice.
+    start = time.monotonic()
+
+    def started():
+        assert not shows_text(NOTICE), "the extensions notice appeared again"
+        return time.monotonic() - start >= 8 and filters()
+
+    wait_for(started, 60, 'uBlock to load its filters on relaunch')
     check_extensions(app)
     app.close()
-    # Watch through deferred startup after the filters and content script are ready.
-    deadline = time.monotonic() + 8
-    while time.monotonic() < deadline:
-        assert not shows_text(NOTICE), "the extensions notice appeared again"
     width, height = map(int, shell('wm size').split()[-1].split('x'))
     shell(f'input tap {width // 2} {height // 2}')
     url = f'{ORIGIN}/app/window.html'
