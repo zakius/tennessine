@@ -21,12 +21,13 @@ crashed, polls, detached, exited, rebooted, installed = (
 def mine():
     return crashed.exists() and crashed.read_text() == os.environ['ANDROID_SERIAL']
 def adb(command, *args, **kwargs):
-    if command == 'devices' and mine():
-        # After a crash adb lists the emulator, offline, for a while.
-        if not polls.exists():
-            polls.touch()
-            return f'List of devices attached\\n{crashed.read_text()}\\toffline\\n'.encode()
-        detached.touch()
+    if command == 'devices':
+        if mine():
+            # After a crash adb lists the emulator, offline, for a while.
+            if not polls.exists():
+                polls.touch()
+                return f'List of devices attached\\n{crashed.read_text()}\\toffline\\n'.encode()
+            detached.touch()
         return b'List of devices attached\\n'
     if command == 'install':
         installed.open('a').write(os.environ['ANDROID_SERIAL'] + '\\n')
