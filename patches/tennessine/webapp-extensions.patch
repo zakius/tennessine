@@ -110,26 +110,6 @@
    "java/src/org/chromium/chrome/browser/webapps/WebappActivityCoordinator.java",
    "java/src/org/chromium/chrome/browser/webapps/WebappAuthenticator.java",
    "java/src/org/chromium/chrome/browser/webapps/WebappDataStorage.java",
---- a/chrome/android/chrome_java_sources.gni
-+++ b/chrome/android/chrome_java_sources.gni
-@@ -1365,6 +1365,7 @@
-   "java/src/org/chromium/chrome/browser/webapps/WebApkUpdateTask.java",
-   "java/src/org/chromium/chrome/browser/webapps/WebappActionsNotificationManager.java",
-   "java/src/org/chromium/chrome/browser/webapps/WebappActivity.java",
-+  "java/src/org/chromium/chrome/browser/webapps/WebappExtensions.java",
-   "java/src/org/chromium/chrome/browser/webapps/WebappActivityCoordinator.java",
-   "java/src/org/chromium/chrome/browser/webapps/WebappAuthenticator.java",
-   "java/src/org/chromium/chrome/browser/webapps/WebappDataStorage.java",
---- a/chrome/android/chrome_java_sources.gni
-+++ b/chrome/android/chrome_java_sources.gni
-@@ -1365,6 +1365,7 @@
-   "java/src/org/chromium/chrome/browser/webapps/WebApkUpdateTask.java",
-   "java/src/org/chromium/chrome/browser/webapps/WebappActionsNotificationManager.java",
-   "java/src/org/chromium/chrome/browser/webapps/WebappActivity.java",
-+  "java/src/org/chromium/chrome/browser/webapps/WebappExtensions.java",
-   "java/src/org/chromium/chrome/browser/webapps/WebappActivityCoordinator.java",
-   "java/src/org/chromium/chrome/browser/webapps/WebappAuthenticator.java",
-   "java/src/org/chromium/chrome/browser/webapps/WebappDataStorage.java",
 --- a/chrome/browser/ui/android/web_app_header/java/src/org/chromium/chrome/browser/ui/web_app_header/WebAppHeaderUtils.java
 +++ b/chrome/browser/ui/android/web_app_header/java/src/org/chromium/chrome/browser/ui/web_app_header/WebAppHeaderUtils.java
 @@ -113,7 +113,8 @@
