@@ -48,12 +48,12 @@ public final class WebappExtensions extends FrameLayout {
         if (parent == getParent()) return;
         if (getParent() instanceof ViewGroup old) old.removeView(this);
         if (headerSlot == null) {
-            mLocationBar.addView(this, new LayoutParams(
+            // FrameLayout measures in child order. Reserve our width before it measures the title.
+            mLocationBar.addView(this, 0, new LayoutParams(
                     LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
                     Gravity.END | Gravity.CENTER_VERTICAL));
         } else {
-            mTitle.setPaddingRelative(mTitle.getPaddingStart(), mTitle.getPaddingTop(), 0,
-                    mTitle.getPaddingBottom());
+            reserveTitleMargin(0);
             parent.addView(this, parent.indexOfChild(headerSlot), headerSlot.getLayoutParams());
         }
     }
@@ -73,9 +73,14 @@ public final class WebappExtensions extends FrameLayout {
             mExtensions.getActionListWidthConsumer().updateVisibility(Math.max(0, room));
         }
         super.onMeasure(widthSpec, heightSpec);
-        if (phone && mTitle.getPaddingEnd() != getMeasuredWidth()) {
-            mTitle.setPaddingRelative(mTitle.getPaddingStart(), mTitle.getPaddingTop(),
-                    getMeasuredWidth(), mTitle.getPaddingBottom());
-        }
+        if (phone) reserveTitleMargin(getMeasuredWidth());
+    }
+
+    private void reserveTitleMargin(int width) {
+        LayoutParams params = (LayoutParams) mTitle.getLayoutParams();
+        if (params.getMarginEnd() == width) return;
+        params.setMarginEnd(width);
+        params.resolveLayoutDirection(mTitle.getLayoutDirection());
+        mTitle.requestLayout();
     }
 }
