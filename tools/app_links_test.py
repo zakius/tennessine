@@ -188,22 +188,27 @@ def check_extensions(app):
     app.call('Network.enable')
     url = 'https://ad.doubleclick.net/adi/app-test'
     app.call('Runtime.evaluate', expression=f'fetch("{url}").catch(() => null)', awaitPromise=True)
-    request = next(event['params']['requestId'] for event in app.events
-                   if event['method'] == 'Network.requestWillBeSent'
-                   and event['params']['request']['url'] == url)
-    # uBlock can also redirect the request to its own empty resource.
-    for event in app.events:
-        params = event['params']
-        if params.get('requestId') != request:
-            continue
-        if (event['method'] == 'Network.requestWillBeSent'
-                and params['request']['url'].startswith('data:text/plain;base64,')):
-            return
-        if (event['method'] == 'Network.loadingFailed'
-                and params['errorText'] == 'net::ERR_BLOCKED_BY_CLIENT'):
-            return
-    raise AssertionError('uBlock did not block the ad')
 
+    def blocked():
+        # Keep draining DevTools events if loadingFailed follows the fetch reply.
+        evaluate(app, 'document.readyState')
+        request = None
+        for event in app.events:
+            params = event['params']
+            if event['method'] == 'Network.requestWillBeSent' and params['request']['url'] == url:
+                request = params['requestId']
+            if request is None or params.get('requestId') != request:
+                continue
+            # uBlock can also redirect the request to its own empty resource.
+            if (event['method'] == 'Network.requestWillBeSent'
+                    and params['request']['url'].startswith('data:text/plain;base64,')):
+                return True
+            if (event['method'] == 'Network.loadingFailed'
+                    and params['errorText'] == 'net::ERR_BLOCKED_BY_CLIENT'):
+                return True
+        return False
+
+    wait_for(blocked, 10, 'uBlock to block the ad', slow_start=0)
 
 def launch(app_id, display_mode=3):  # standalone
     shell(f'am force-stop {PACKAGE}')
