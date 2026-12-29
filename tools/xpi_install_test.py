@@ -4,8 +4,9 @@ the emulator or an attached device, with the browser installed there.
 
 A local server, reached through `adb reverse`, serves a page whose link to a
 test .xpi fills the screen. The test taps it, accepts the install prompt, and
-checks an interactive sign-in from its background and the ID its Gecko ID gives (dubna's
-firefox_gecko_id.cc), then uninstalls it. Its icons are an SVG, as uBlock
+checks that its background sees moz-extension: addresses, an interactive sign-in
+from there and the ID its Gecko ID gives (dubna's firefox_gecko_id.cc), then
+uninstalls it. Its icons are an SVG, as uBlock
 Origin's and Pouch's are, which a packed install doesn't decode
 (zakius/dubna#37). The first run downloads the .xpi
 to a free name; each later one over the file of the run before, where
@@ -340,6 +341,10 @@ def run_once(port, addon_id, again):
     wait_for(lambda: session.call('Runtime.evaluate',
                                   expression='window.started === true')['result']['value'],
              30, 'its background script')
+    # As in Firefox (zakius/dubna#460).
+    addresses = session.call('Runtime.evaluate', returnByValue=True, expression='''
+        [location.protocol, browser.runtime.getURL('')]''')['result'].get('value')
+    assert addresses == ['moz-extension:', f'moz-extension://{addon_id}/'], addresses
     # The post-install dialog, on the tab: while one waits, even on a tab in
     # the background, Android shows no message, such as an install error.
     wait_for(lambda: tap_text(r'Got it'), 30, 'the post-install dialog')
