@@ -137,7 +137,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as keys:
         for name, gecko_id, _, gecko_android, _ in ADD_ONS:
             Path(tmp, f'{name}.xpi').write_bytes(
-                xpi(None, gecko_id=gecko_id, signed=False, gecko_android=gecko_android))
+                xpi(None, gecko_id=gecko_id, signed=False, gecko_android=gecko_android,
+                    permissions=['identity']))  # for run_unsigned()'s sign-in check
             write_page(tmp, f'{name}.xpi')
         spki = certificate(Path(keys))
         FakeAmo.folder = tmp
