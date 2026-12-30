@@ -342,6 +342,20 @@ def check_files_from_a_page(url, addon_id):
     assert loaded['result'].get('value') == [True, False], loaded
 
 
+def open_file_in_a_tab(addon_id):
+    """A new tab opens the add-on's public file at its moz-extension: address."""
+    opened = json.loads(urllib.request.urlopen(urllib.request.Request(
+        f'http://127.0.0.1:{DEVTOOLS_PORT}/json/new?moz-extension://{addon_id}/icon.svg',
+        method='PUT'), timeout=30).read())
+    session = Devtools(opened['webSocketDebuggerUrl'])
+    wait_loaded(session, f'chrome-extension://{addon_id}/icon.svg')
+    shown = session.call('Runtime.evaluate', returnByValue=True,
+                         expression='document.documentElement.localName')
+    assert shown['result'].get('value') == 'svg', shown
+    session.call('Page.close')
+    session.close()
+
+
 def run_once(port, addon_id, again):
     uninstall(addon_id)
     before = downloaded()
@@ -362,6 +376,7 @@ def run_once(port, addon_id, again):
     # the background, Android shows no message, such as an install error.
     wait_for(lambda: tap_text(r'Got it'), 30, 'the post-install dialog')
     check_files_from_a_page(f'http://localhost:{port}/test.html', addon_id)
+    open_file_in_a_tab(addon_id)
     # The provider waits for its window to be visible. An immediate 302
     # would finish before WebAuthFlow hands the WebContents to Android.
     expected = 'https://' + hashlib.sha1(GECKO_ID.encode()).hexdigest() + '.extensions.allizom.org/cb'
