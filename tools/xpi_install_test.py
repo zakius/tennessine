@@ -4,10 +4,11 @@ the emulator or an attached device, with the browser installed there.
 
 A local server, reached through `adb reverse`, serves a page whose link to a
 test .xpi fills the screen. The test taps it, accepts the install prompt, and
-checks an interactive sign-in from its background and the ID its Gecko ID gives (dubna's
-firefox_gecko_id.cc), then uninstalls it. Its icons are an SVG, as uBlock
-Origin's and Pouch's are, which a packed install doesn't decode
-(zakius/dubna#37). The first run downloads the .xpi
+checks that its background sees moz-extension: addresses, that the page loads
+its public file at one, an interactive sign-in from the background and the ID
+its Gecko ID gives (dubna's firefox_gecko_id.cc), then uninstalls it. Its icons
+are an SVG, as uBlock Origin's and Pouch's are, which a packed install doesn't
+decode (zakius/dubna#37). The first run downloads the .xpi
 to a free name; each later one over the file of the run before, where
 Android asks whether to overwrite it. Each checks that its download took a
 new name. Then a .xpi whose manifest has no name, which can't install: the
@@ -46,7 +47,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from screenshots import DATA, DEVTOOLS_PORT, PACKAGE, Devtools, adb, shell
+from screenshots import DATA, DEVTOOLS_PORT, PACKAGE, Devtools, adb, devtools, shell
 
 GECKO_ID = 'xpi-install-test@tennessine.test'
 NAME = 'XPI install test'
@@ -127,6 +128,7 @@ def xpi(root, broken=False, gecko_id=GECKO_ID, signed=True, gecko_android=True, 
         'background': {'scripts': ['background.js']},
         'icons': {'48': 'icon.svg', '96': 'icon.svg'},
         'browser_action': {'default_icon': {'48': 'icon.svg'}},
+        'web_accessible_resources': ['icon.svg'],
     }
     if gecko_android:
         manifest['browser_specific_settings']['gecko_android'] = {}
@@ -328,6 +330,36 @@ def cancel_sign_in(session, url):
     assert result['result'].get('value') == 'User cancelled or denied access.', result
 
 
+def check_files_from_a_page(url, addon_id):
+    """The tab at URL, a web page, loads the add-on's public file at its
+    moz-extension: address, and not the private one."""
+    page = next(t for t in targets() if t['type'] == 'page' and t['url'].startswith(url))
+    session = Devtools(page['webSocketDebuggerUrl'])
+    loaded = session.call('Runtime.evaluate', awaitPromise=True, returnByValue=True, expression=f'''
+        Promise.all(['icon.svg', 'background.js'].map(file =>
+            fetch('moz-extension://{addon_id}/' + file).then(answer => answer.ok, () => false)))''')
+    session.close()
+    assert loaded['result'].get('value') == [True, False], loaded
+
+
+def open_file_in_a_tab(addon_id):
+    """A new tab opens the add-on's public file at its moz-extension: address."""
+    browser = devtools()
+    target_id = browser.call('Target.createTarget',
+                             url=f'moz-extension://{addon_id}/icon.svg')['targetId']
+    tab = wait_for(lambda: next((t for t in targets() if t['id'] == target_id), None),
+                   30, 'the tab with the public file')
+    session = Devtools(tab['webSocketDebuggerUrl'])
+    # The file is the add-on's own document, which sees that address too.
+    wait_loaded(session, f'moz-extension://{addon_id}/icon.svg')
+    shown = session.call('Runtime.evaluate', returnByValue=True,
+                         expression='document.documentElement.localName')
+    assert shown['result'].get('value') == 'svg', shown
+    session.close()
+    browser.call('Target.closeTarget', targetId=target_id)
+    browser.close()
+
+
 def run_once(port, addon_id, again):
     uninstall(addon_id)
     before = downloaded()
@@ -340,9 +372,15 @@ def run_once(port, addon_id, again):
     wait_for(lambda: session.call('Runtime.evaluate',
                                   expression='window.started === true')['result']['value'],
              30, 'its background script')
+    # As in Firefox (zakius/dubna#460).
+    addresses = session.call('Runtime.evaluate', returnByValue=True, expression='''
+        [location.protocol, browser.runtime.getURL('')]''')['result'].get('value')
+    assert addresses == ['moz-extension:', f'moz-extension://{addon_id}/'], addresses
     # The post-install dialog, on the tab: while one waits, even on a tab in
     # the background, Android shows no message, such as an install error.
     wait_for(lambda: tap_text(r'Got it'), 30, 'the post-install dialog')
+    check_files_from_a_page(f'http://localhost:{port}/test.html', addon_id)
+    open_file_in_a_tab(addon_id)
     # The provider waits for its window to be visible. An immediate 302
     # would finish before WebAuthFlow hands the WebContents to Android.
     expected = 'https://' + hashlib.sha1(GECKO_ID.encode()).hexdigest() + '.extensions.allizom.org/cb'
