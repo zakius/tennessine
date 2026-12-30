@@ -3,11 +3,11 @@
 (zakius/tennessine#71), on the emulator or a rooted device, with the browser
 installed there.
 
-Two test extensions load with --load-extension: a split mode one
+Four test extensions load with --load-extension: a split mode one
 ("incognito": "split") and one with chrome_url_overrides' new tab page and
 chrome_settings_overrides' search engine and home page. A local HTTPS server,
 which --host-resolver-rules maps example.org to, serves the search engine and
-the home page. The test, with developer mode on, which unpacked extensions
+the home page. Two Firefox add-ons test script registration in Manifest V2 and V3. The test, with developer mode on, which unpacked extensions
 need:
 - finds SharedArrayBuffer in the split mode extension's background page;
 - searches from the address bar, which must reach the extension's search
@@ -111,7 +111,26 @@ def extensions(folder):
         }),
         'newtab.html': '<!doctype html><title>Extension new tab</title><p>Extension new tab',
     })
-    return split_id, overrides_id
+    scripts = []
+    for version in (2, 3):
+        name = f'scripts{version}'
+        key, addon_id = extension_key(folder, name)
+        manifest = {
+            'manifest_version': version, 'name': name, 'version': '1.0', 'key': key,
+            'browser_specific_settings': {'gecko': {'id': f'{name}@example.org'}},
+            'permissions': ['scripting'],
+        }
+        if version == 2:
+            manifest['user_scripts'] = {}
+        else:
+            manifest['optional_permissions'] = ['userScripts']
+        write_extension(folder / name, {
+            'manifest.json': json.dumps(manifest),
+            'page.html': '<!doctype html><title>Script registration</title>',
+            'probe.js': 'document.documentElement.dataset.injected = "yes";',
+        })
+        scripts.append(addon_id)
+    return split_id, overrides_id, scripts
 
 
 class Server(http.server.ThreadingHTTPServer):
@@ -224,6 +243,63 @@ def run_shared_array_buffer(split_id):
                       'the split mode extension')
     found = evaluate(target, 'typeof SharedArrayBuffer')
     assert found == 'function', f'typeof SharedArrayBuffer in its background page: {found}'
+
+
+def run_registration(addons):
+    """Firefox's registration checks on Android (dubna#479 and #480)."""
+    extensions_page(
+        "new Promise(done => chrome.developerPrivate.updateExtensionConfiguration("
+        f"{{extensionId: '{addons[1]}', userScriptsAccess: true}}, done))")
+    browser = devtools()
+    for addon in addons:
+        url = f'chrome-extension://{addon}/page.html'
+        tab = browser.call('Target.createTarget', url=url)['targetId']
+        try:
+            page = wait_for(lambda: next((t for t in targets() if t['id'] == tab and
+                                          t['url'] == url), None), 30, url)
+            wait_for(lambda: evaluate(page, 'document.title') == 'Script registration', 30, url)
+            session = Devtools(page['webSocketDebuggerUrl'])
+            try:
+                result = session.call('Runtime.evaluate', userGesture=True, awaitPromise=True,
+                                      returnByValue=True, expression=r"""
+                  (async () => {
+                    const mv3 = browser.runtime.getManifest().manifest_version === 3;
+                    if (mv3 && !await browser.permissions.request({permissions: ['userScripts']}))
+                      return "permission refused";
+                    const matches = ["moz-extension://*/*"];
+                    const own = browser.runtime.getURL("probe.js");
+                    const bad = {matches, js: [{file: "probe.js"}]};
+                    const registrations = mv3
+                      ? [() => browser.userScripts.register([{...bad, id: "user"}])]
+                      : [() => browser.userScripts.register(bad),
+                         () => browser.contentScripts.register(bad)];
+                    for (const register of registrations) {
+                      try { register(); return "accepted extension pattern"; }
+                      catch (e) { if (!e.message.includes("matches.0")) return e.message; }
+                    }
+                    const script = {matches, id: "inert", runAt: "document_end",
+                                    persistAcrossSessions: false};
+                    try {
+                      browser.scripting.registerContentScripts([{...script, js: [own]}]);
+                      return "accepted absolute file";
+                    } catch (e) {
+                      if (!e.message.includes("must be a relative URL")) return e.message;
+                    }
+                    await browser.scripting.registerContentScripts([{...script, js: ["probe.js"]}]);
+                    const [saved] = await browser.scripting.getRegisteredContentScripts();
+                    return saved.matches;
+                  })()""")
+                assert result['result'].get('value') == ['moz-extension://*/*'], result
+                session.call('Page.navigate', url=url + '?check')
+                wait_for(lambda: evaluate(page, 'location.search === "?check" && '
+                                          'document.readyState === "complete"'), 30, url)
+                assert evaluate(page, 'document.title === "Script registration" && '
+                                '!document.documentElement.dataset.injected'), url
+            finally:
+                session.close()
+        finally:
+            browser.call('Target.closeTarget', targetId=tab)
+    browser.close()
 
 
 def run_search(server):
@@ -350,9 +426,9 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        split_id, overrides_id = extensions(tmp)
+        split_id, overrides_id, scripts = extensions(tmp)
         shell(f'rm -rf {EXTENSIONS}; mkdir -p {EXTENSIONS}')
-        for name in ('split', 'overrides'):
+        for name in ('split', 'overrides', 'scripts2', 'scripts3'):
             adb('push', str(tmp / name), f'{EXTENSIONS}/{name}')
         server, spki = serve(tmp)
         port = server.server_address[1]
@@ -360,7 +436,8 @@ def main():
         (tmp / 'command-line').write_text(
             f'_ --host-resolver-rules="MAP {HOST} 127.0.0.1:{port}"'
             f' --ignore-certificate-errors-spki-list={spki}'
-            f' --load-extension={EXTENSIONS}/split,{EXTENSIONS}/overrides\n')
+            f' --load-extension={EXTENSIONS}/split,{EXTENSIONS}/overrides,'
+            f'{EXTENSIONS}/scripts2,{EXTENSIONS}/scripts3\n')
         adb('push', str(tmp / 'command-line'), COMMAND_LINE)
         shell(f'chmod 644 {COMMAND_LINE}; chmod -R a+rX {EXTENSIONS}')
         restart()
@@ -369,6 +446,7 @@ def main():
             # Unpacked extensions run in developer mode only.
             restart()
             run('SharedArrayBuffer', run_shared_array_buffer, split_id)
+            run('Firefox script registration', run_registration, scripts)
             run('search engine', run_search, server)
             run('home page', run_home, server)
             # Split mode in incognito, which the next restart starts with.
