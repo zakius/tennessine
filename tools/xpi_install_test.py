@@ -47,7 +47,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from screenshots import DATA, DEVTOOLS_PORT, PACKAGE, Devtools, adb, shell
+from screenshots import DATA, DEVTOOLS_PORT, PACKAGE, Devtools, adb, devtools, shell
 
 GECKO_ID = 'xpi-install-test@tennessine.test'
 NAME = 'XPI install test'
@@ -344,16 +344,20 @@ def check_files_from_a_page(url, addon_id):
 
 def open_file_in_a_tab(addon_id):
     """A new tab opens the add-on's public file at its moz-extension: address."""
-    opened = json.loads(urllib.request.urlopen(urllib.request.Request(
-        f'http://127.0.0.1:{DEVTOOLS_PORT}/json/new?moz-extension://{addon_id}/icon.svg',
-        method='PUT'), timeout=30).read())
-    session = Devtools(opened['webSocketDebuggerUrl'])
-    wait_loaded(session, f'chrome-extension://{addon_id}/icon.svg')
+    browser = devtools()
+    target_id = browser.call('Target.createTarget',
+                             url=f'moz-extension://{addon_id}/icon.svg')['targetId']
+    tab = wait_for(lambda: next((t for t in targets() if t['id'] == target_id), None),
+                   30, 'the tab with the public file')
+    session = Devtools(tab['webSocketDebuggerUrl'])
+    # The file is the add-on's own document, which sees that address too.
+    wait_loaded(session, f'moz-extension://{addon_id}/icon.svg')
     shown = session.call('Runtime.evaluate', returnByValue=True,
                          expression='document.documentElement.localName')
     assert shown['result'].get('value') == 'svg', shown
-    session.call('Page.close')
     session.close()
+    browser.call('Target.closeTarget', targetId=target_id)
+    browser.close()
 
 
 def run_once(port, addon_id, again):
