@@ -44,7 +44,7 @@ import time
 from pathlib import Path
 
 from screenshots import PACKAGE, Devtools, adb, devtools, shell, tap
-from xpi_install_test import tap_text, targets, wait_for
+from xpi_install_test import shows_text, tap_text, targets, wait_for
 
 HOST = 'example.org'
 # In the addresses that the browser keeps in its cache: a tab restored without
@@ -339,8 +339,10 @@ def run_menu_items(split_id, addon_id):
         def tap_item():
             if tap_text(title):
                 return True
-            # A long press on an open menu would choose one of its items.
-            if not shows_text('Copy link address'):
+            if shows_text('Copy link address'):
+                # The item is below the visible part of the open menu.
+                shell(f'input swipe {width // 2} {height // 2} {width // 2} {height // 4} 300')
+            else:
                 shell(f'input swipe {middle} {middle} 1000')
             return False
 
