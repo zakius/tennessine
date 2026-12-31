@@ -114,7 +114,9 @@ def open_popup():
     """Opens the add-on's popup from the extensions menu."""
     wait_for(lambda: tap(resource_id='extensions_menu_button'), 30, 'the extensions menu button')
     wait_for(lambda: tap_text(re.escape(NAME)), 30, "the add-on's row in the extensions menu")
-    wait_for(lambda: in_popup("!!document.querySelector('#identities-list tr')"), 30,
+    # Until its script lists the containers, popup.html has a placeholder row, "Default".
+    wait_for(lambda: in_popup("!!document.querySelector("
+                              "'#identities-list .menu-text:not([data-i18n-message-id])')"), 30,
              "the popup's containers")
 
 
@@ -263,11 +265,16 @@ def clean_up():
     add-on."""
     if not shown(BACKGROUND):
         return
-    in_background(f"browser.contextualIdentities.removeSiteAssociation({{site: '{OTHER}'}})"
-                  '.catch(() => {})')
-    in_background(f'browser.contextualIdentities.query({{name: {json.dumps(CONTAINER)}}})'
-                  '.then(found => Promise.all(found.map(container =>'
-                  ' browser.contextualIdentities.remove(container.cookieStoreId))))')
+    for expression in (
+            f"browser.contextualIdentities.removeSiteAssociation({{site: '{OTHER}'}})",
+            f'browser.contextualIdentities.query({{name: {json.dumps(CONTAINER)}}})'
+            '.then(found => Promise.all(found.map(container =>'
+            ' browser.contextualIdentities.remove(container.cookieStoreId))))'):
+        try:
+            in_background(expression)
+        except AssertionError as error:
+            # The add-on must still go, or the next test has it.
+            print(f'  clean-up: {error}')
     uninstall(ADDON_ID)
     wait_uninstalled(ADDON_ID)
 

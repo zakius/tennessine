@@ -218,12 +218,16 @@ def restart():
 
 
 def evaluate(target, expression):
+    """EXPRESSION's value in TARGET, awaited, as JSON."""
     session = Devtools(target['webSocketDebuggerUrl'])
     try:
-        return session.call('Runtime.evaluate', expression=expression, awaitPromise=True,
-                            returnByValue=True)['result'].get('value')
+        result = session.call('Runtime.evaluate', expression=expression, awaitPromise=True,
+                              returnByValue=True)
     finally:
         session.close()
+    if 'exceptionDetails' in result:
+        raise AssertionError(f'{expression}: {result["exceptionDetails"]}')
+    return result['result'].get('value')
 
 
 def backgrounds(extension_id):
@@ -239,7 +243,9 @@ def extensions_page(expression):
     target_id = browser.call('Target.createTarget', url='chrome://extensions')['targetId']
     page = wait_for(lambda: next((t for t in targets() if t['id'] == target_id), None),
                     30, 'chrome://extensions')
-    wait_for(lambda: evaluate(page, 'document.readyState') == 'complete', 30,
+    # EXPRESSION needs the API, which only the loaded page has.
+    wait_for(lambda: evaluate(page, 'document.readyState === "complete" && '
+                                    '!!globalThis.chrome?.developerPrivate'), 30,
              'chrome://extensions to load')
     result = evaluate(page, expression)
     browser.call('Target.closeTarget', targetId=target_id)
@@ -271,8 +277,8 @@ def run_shared_array_buffer(split_id):
 def run_registration(addons):
     """Firefox's registration checks on Android (dubna#479 and #480)."""
     extensions_page(
-        "new Promise(done => chrome.developerPrivate.updateExtensionConfiguration("
-        f"{{extensionId: '{addons[1]}', userScriptsAccess: true}}, done))")
+        "chrome.developerPrivate.updateExtensionConfiguration("
+        f"{{extensionId: '{addons[1]}', userScriptsAccess: true}})")
     browser = devtools()
     for addon in addons:
         url = f'chrome-extension://{addon}/page.html'
@@ -506,8 +512,8 @@ def main():
             run('home page', run_home, server)
             # Split mode in incognito, which the next restart starts with.
             extensions_page(
-                f"new Promise(done => chrome.developerPrivate.updateExtensionConfiguration("
-                f"{{extensionId: '{split_id}', incognitoAccess: true}}, done))")
+                f"chrome.developerPrivate.updateExtensionConfiguration("
+                f"{{extensionId: '{split_id}', incognitoAccess: true}})")
             # The browser saves it about 10 s later, and a restart before that
             # loses it.
             wait_for(lambda: saved_settings(split_id).get('incognito'), 30, 'its incognito access to be saved')
