@@ -142,12 +142,14 @@ def extensions(folder):
             manifest['background'] = {'scripts': ['background.js']}
         else:
             manifest['optional_permissions'] = ['userScripts']
-        write_extension(folder / name, {
+        files = {
             'manifest.json': json.dumps(manifest),
             'page.html': '<!doctype html><title>Script registration</title>',
             'probe.js': 'document.documentElement.dataset.injected = "yes";',
-            'background.js': menu_item('browser.menus', FIREFOX_ITEM),
-        })
+        }
+        if version == 2:
+            files['background.js'] = menu_item('browser.menus', FIREFOX_ITEM)
+        write_extension(folder / name, files)
         scripts.append(addon_id)
     return split_id, overrides_id, scripts
 
@@ -337,10 +339,13 @@ def run_menu_items(split_id, addon_id):
         def tap_item():
             if tap_text(title):
                 return True
-            shell(f'input swipe {middle} {middle} 1000')
+            # A long press on an open menu would choose one of its items.
+            if not shows_text('Copy link address'):
+                shell(f'input swipe {middle} {middle} 1000')
             return False
 
         wait_for(tap_item, 30, title)
+        wait_for(lambda: not shows_text(title), 10, f'the menu to close after {title}')
         wait_for(lambda: evaluate(background, 'clicks'), 10, f'the click on {title}', slow_start=0)
         clicks = evaluate(background, 'clicks')
         assert clicks == [f'https://{HOST}/linked'], f'{title}: {clicks}'

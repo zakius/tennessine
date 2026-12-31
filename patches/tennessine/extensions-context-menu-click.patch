@@ -1,7 +1,7 @@
-# A tap on an extension's own item in a page's long-press menu reaches the extension. Chromium
-# gives every top-level item the browser's callback, which knows no extension items, so the one item
-# of an extension did nothing (uBlock Origin's Block element…); items in an extension's submenu, for
-# an extension with several, worked.
+# A tap on an extension's only item in a page's long-press menu reaches the extension. Chromium
+# gives every plain top-level item the browser's callback, which knows no extension items, so the
+# item did nothing (uBlock Origin's Block element…); items in an extension's submenu, for an
+# extension with several, worked.
 # Our own code, written for tennessine.
 --- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuMediator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuMediator.java

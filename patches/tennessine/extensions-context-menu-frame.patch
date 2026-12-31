@@ -1,0 +1,53 @@
+# A tap on an extension's item in a page's menu is dropped when the page has removed the frame the
+# menu was opened in. Chromium kept a raw pointer to that frame, freed by then.
+# Our own code, written for tennessine.
+--- a/chrome/browser/extensions/extension_menu_model_android.cc
++++ b/chrome/browser/extensions/extension_menu_model_android.cc
+@@ -27,7 +27,7 @@
+       web_contents_(
+           content::WebContents::FromRenderFrameHost(&render_frame_host)
+               ->GetWeakPtr()),
+-      rfh_ptr_(&render_frame_host),
++      document_(render_frame_host.GetWeakDocumentPtr()),
+       params_(params),
+       matcher_(browser_context_,
+                this,  // Delegate for SimpleMenuModel
+@@ -109,11 +109,13 @@
+ void ExtensionMenuModel::ExecuteCommand(int command_id, int event_flags) {
+   switch (context_type_) {
+     case ContextType::kRenderFrame:
+-      // Ensure rfh_ptr_ is valid before use.
+-      if (rfh_ptr_ && rfh_ptr_->IsRenderFrameLive()) {
++      // The page can remove the frame while the menu is open.
++      if (content::RenderFrameHost* rfh =
++              document_.AsRenderFrameHostIfValid();
++          rfh && rfh->IsRenderFrameLive()) {
+         CHECK(web_contents_);
+         CHECK(params_.has_value());
+-        matcher_.ExecuteCommand(command_id, web_contents_.get(), rfh_ptr_,
++        matcher_.ExecuteCommand(command_id, web_contents_.get(), rfh,
+                                 *params_);
+       }
+       break;
+--- a/chrome/browser/extensions/extension_menu_model_android.h
++++ b/chrome/browser/extensions/extension_menu_model_android.h
+@@ -11,6 +11,7 @@
+ #include "base/memory/weak_ptr.h"
+ #include "chrome/browser/extensions/context_menu_matcher.h"
+ #include "content/public/browser/context_menu_params.h"
++#include "content/public/browser/weak_document_ptr.h"
+ #include "ui/menus/simple_menu_model.h"
+ 
+ namespace content {
+@@ -67,9 +68,8 @@
+   raw_ptr<content::BrowserContext> browser_context_;
+   base::WeakPtr<content::WebContents> web_contents_;
+ 
+-  // Store the RenderFrameHost; assumes this delegate is relatively short-lived
+-  // or the menu is used while the RFH is valid. Only used for kRenderFrame.
+-  raw_ptr<content::RenderFrameHost> rfh_ptr_{nullptr};
++  // The document the menu was opened in. Only used for kRenderFrame.
++  content::WeakDocumentPtr document_;
+ 
+   // `params_` are expected to be present when this is bridging a renderer
+   // context menu, but may be missing for the tab strip context menu.
