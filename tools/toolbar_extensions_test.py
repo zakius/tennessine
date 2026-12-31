@@ -110,8 +110,8 @@ def main():
             restart()
             for extension_id in ids:
                 extensions_page(
-                    'new Promise(done => chrome.developerPrivate.updateExtensionConfiguration('
-                    f"{{extensionId: '{extension_id}', pinnedToToolbar: true}}, done))")
+                    'chrome.developerPrivate.updateExtensionConfiguration('
+                    f"{{extensionId: '{extension_id}', pinnedToToolbar: true}})")
             shell('settings put system accelerometer_rotation 0')
             shown = {}
             for name, orientation in (('portrait', 0), ('landscape', 1)):
