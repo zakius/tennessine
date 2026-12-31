@@ -738,9 +738,12 @@ def run_tests(apk, jobs, isolated=False, results=None):
                 return done.returncode
 
             code = run_job(name)
-            if code and emulator and exited(emulator):
-                # The emulator's qemu crashes now and then as Android ends an app's process, in
-                # every GPU mode. Read-only AVDs lose the install on restart.
+            # The emulator's qemu crashes now and then as Android ends an app's process, in every
+            # GPU mode, and on some days several times in a row. Read-only AVDs lose the install
+            # on restart.
+            for _ in range(3):
+                if not code or not emulator or not exited(emulator):
+                    break
                 restart()
                 code = run_job(f'{name} again: the emulator crashed')
             if code:
