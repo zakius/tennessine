@@ -263,12 +263,16 @@ def clean_up():
     add-on."""
     if not shown(BACKGROUND):
         return
-    in_background(f"browser.contextualIdentities.removeSiteAssociation({{site: '{OTHER}'}})"
-                  '.catch(() => {})')
-    in_background(f'browser.contextualIdentities.query({{name: {json.dumps(CONTAINER)}}})'
-                  '.then(found => Promise.all(found.map(container =>'
-                  ' browser.contextualIdentities.remove(container.cookieStoreId))))'
-                  '.catch(() => {})')
+    for expression in (
+            f"browser.contextualIdentities.removeSiteAssociation({{site: '{OTHER}'}})",
+            f'browser.contextualIdentities.query({{name: {json.dumps(CONTAINER)}}})'
+            '.then(found => Promise.all(found.map(container =>'
+            ' browser.contextualIdentities.remove(container.cookieStoreId))))'):
+        try:
+            in_background(expression)
+        except AssertionError as error:
+            # The add-on must still go, or the next test has it.
+            print(f'  clean-up: {error}')
     uninstall(ADDON_ID)
     wait_uninstalled(ADDON_ID)
 
