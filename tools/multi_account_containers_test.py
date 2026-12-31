@@ -267,7 +267,8 @@ def clean_up():
                   '.catch(() => {})')
     in_background(f'browser.contextualIdentities.query({{name: {json.dumps(CONTAINER)}}})'
                   '.then(found => Promise.all(found.map(container =>'
-                  ' browser.contextualIdentities.remove(container.cookieStoreId))))')
+                  ' browser.contextualIdentities.remove(container.cookieStoreId))))'
+                  '.catch(() => {})')
     uninstall(ADDON_ID)
     wait_uninstalled(ADDON_ID)
 
