@@ -228,6 +228,8 @@ patches/tennessine/modal-dialog-scrollable-custom-view.patch
 patches/tennessine/extensions-unpacked-storage-startup.patch
 # The extensions' buttons leave room for the location bar on a phone's toolbar.
 patches/tennessine/extensions-phone-toolbar-width.patch
+# An extension's only item in a page's long-press menu.
+patches/tennessine/extensions-context-menu-click.patch
 # Installed web apps: first-launch notice and extension actions in minimal UI.
 patches/tennessine/webapp-extensions.patch
 # Build-time hardening, from dubna: the strong stack protector, also beside args.gn's shadow call
