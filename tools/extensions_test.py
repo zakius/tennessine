@@ -10,6 +10,8 @@ which --host-resolver-rules maps example.org to, serves the search engine and
 the home page. Two Firefox add-ons test script registration in Manifest V2 and V3. The test, with developer mode on, which unpacked extensions
 need:
 - finds SharedArrayBuffer in the split mode extension's background page;
+- long-presses a link and taps the one item that a Chrome extension and a
+  Firefox add-on each have in its menu, which must reach them;
 - searches from the address bar, which must reach the extension's search
   engine, and taps Home, which must open its home page;
 - opens a new tab, which shows the extension's new tab page, keeps the page
@@ -42,7 +44,7 @@ import time
 from pathlib import Path
 
 from screenshots import PACKAGE, Devtools, adb, devtools, shell, tap
-from xpi_install_test import tap_text, targets, wait_for
+from xpi_install_test import shows_text, tap_text, targets, wait_for
 
 HOST = 'example.org'
 # In the addresses that the browser keeps in its cache: a tab restored without
@@ -58,6 +60,10 @@ COMMAND_LINE = '/data/local/tmp/chrome-command-line'
 EXTENSIONS = '/data/local/tmp/extensions-test'
 PREFERENCES = f'/data/data/{PACKAGE}/app_chrome/Default/Preferences'
 INCOGNITO_ROUNDS = 3
+# The menu items of the split mode extension and of the Manifest V2 add-on.
+CHROME_ITEM = 'Chrome menu item'
+FIREFOX_ITEM = 'Firefox menu item'
+LINK_PATH = f'/link-{RUN}'
 
 
 def openssl(*args, data=None):
@@ -82,6 +88,14 @@ def write_extension(folder, files):
         (folder / name).write_text(text)
 
 
+def menu_item(api, title):
+    """A background script with one item in a link's menu, which saves its clicks' links."""
+    return f"""window.clicks = [];
+{api}.create({{id: 'item', title: '{title}', contexts: ['link']}});
+{api}.onClicked.addListener(info => clicks.push(info.linkUrl));
+"""
+
+
 def extensions(folder):
     """The test extensions in FOLDER; returns their IDs: split mode's and the
     overriding one's."""
@@ -90,8 +104,10 @@ def extensions(folder):
         'manifest.json': json.dumps({
             'manifest_version': 2, 'name': 'Split mode test', 'version': '1.0', 'key': split_key,
             'incognito': 'split', 'background': {'scripts': ['background.js']},
+            'permissions': ['contextMenus'],
         }),
-        'background.js': 'window.incognito = chrome.extension.inIncognitoContext;\n',
+        'background.js': 'window.incognito = chrome.extension.inIncognitoContext;\n'
+                         + menu_item('chrome.contextMenus', CHROME_ITEM),
     })
     overrides_key, overrides_id = extension_key(folder, 'overrides')
     write_extension(folder / 'overrides', {
@@ -122,13 +138,18 @@ def extensions(folder):
         }
         if version == 2:
             manifest['user_scripts'] = {}
+            manifest['permissions'].append('menus')
+            manifest['background'] = {'scripts': ['background.js']}
         else:
             manifest['optional_permissions'] = ['userScripts']
-        write_extension(folder / name, {
+        files = {
             'manifest.json': json.dumps(manifest),
             'page.html': '<!doctype html><title>Script registration</title>',
             'probe.js': 'document.documentElement.dataset.injected = "yes";',
-        })
+        }
+        if version == 2:
+            files['background.js'] = menu_item('browser.menus', FIREFOX_ITEM)
+        write_extension(folder / name, files)
         scripts.append(addon_id)
     return split_id, overrides_id, scripts
 
@@ -148,6 +169,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.server.paths.append(self.path)
         body = b'<!doctype html><meta name="viewport" content="width=device-width">test page'
+        if self.path == LINK_PATH:
+            body += b'<a href="/linked" style="position:fixed;inset:0">link</a>'
         self.send_response(200)
         self.send_header('Content-Type', 'text/html')
         self.send_header('Content-Length', str(len(body)))
@@ -302,6 +325,37 @@ def run_registration(addons):
     browser.close()
 
 
+def run_menu_items(split_id, addon_id):
+    """An extension with one item in a page's menu has it at the top level."""
+    url = f'https://{HOST}{LINK_PATH}'
+    shell(f"am start -a android.intent.action.VIEW -d '{url}' {PACKAGE}")
+    page = wait_for(lambda: next((t for t in targets() if t['url'] == url), None), 30, url)
+    wait_for(lambda: evaluate(page, 'document.readyState') == 'complete', 30, url)
+    width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm size')).groups())
+    middle = f'{width // 2} {height // 2}'
+    for extension_id, title in ((split_id, CHROME_ITEM), (addon_id, FIREFOX_ITEM)):
+        background = wait_for(lambda: next(iter(backgrounds(extension_id)), None), 30, title)
+
+        def tap_item():
+            if tap_text(title):
+                return True
+            if shows_text('Copy link address'):
+                # The item is below the visible part of the open menu.
+                shell(f'input swipe {width // 2} {height // 2} {width // 2} {height // 4} 300')
+            else:
+                shell(f'input swipe {middle} {middle} 1000')
+            return False
+
+        wait_for(tap_item, 30, title)
+        wait_for(lambda: not shows_text(title), 10, f'the menu to close after {title}')
+        wait_for(lambda: evaluate(background, 'clicks'), 10, f'the click on {title}', slow_start=0)
+        clicks = evaluate(background, 'clicks')
+        assert clicks == [f'https://{HOST}/linked'], f'{title}: {clicks}'
+    browser = devtools()
+    browser.call('Target.closeTarget', targetId=page['id'])
+    browser.close()
+
+
 def run_search(server):
     wait_for(lambda: tap(resource_id='url_bar'), 30, 'the address bar')
     time.sleep(1)
@@ -447,6 +501,7 @@ def main():
             restart()
             run('SharedArrayBuffer', run_shared_array_buffer, split_id)
             run('Firefox script registration', run_registration, scripts)
+            run('menu items', run_menu_items, split_id, scripts[0])
             run('search engine', run_search, server)
             run('home page', run_home, server)
             # Split mode in incognito, which the next restart starts with.
