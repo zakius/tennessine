@@ -18,6 +18,7 @@ starts from a fresh profile with setup finished.
   Global Privacy Control: by default no request has Sec-GPC and there
   is no navigator.globalPrivacyControl. With the opt-in, a page, its image
   and a worker's request send Sec-GPC: 1, and the page and the worker see true.
+  Its switch in Settings > Privacy and security turns it on.
   What #71 asks that Helium's and Inox's patches already have is off in a
   fresh profile: metrics, network prediction, hyperlink auditing, Safe
   Browsing and its extended reporting, and the privacy sandbox's ad APIs.
@@ -39,9 +40,10 @@ import tempfile
 import threading
 from pathlib import Path
 
-from screenshots import ADB, DATA, PACKAGE, Devtools, adb, finish_setup, shell
+from hardening_test import PRIVACY_SETTINGS, scroll_until
+from screenshots import ADB, DATA, PACKAGE, SETTINGS, Devtools, adb, finish_setup, shell
 from ublock_test import evaluate
-from xpi_install_test import targets, wait_for
+from xpi_install_test import tap_text, targets, wait_for
 
 BACKUP = '/data/local/tmp/privacy-test-profile.tar'
 # The two sites' ports on the device.
@@ -215,10 +217,23 @@ def defaults(failures, site, other):
     check(failures, 'no metrics', metrics is False, metrics)
 
 
-def global_privacy_control(failures, site, on):
-    print(f'Global Privacy Control {"on (the opt-in)" if on else "off"}', flush=True)
+def global_privacy_control(failures, site):
+    print('Global Privacy Control', flush=True)
     site.headers.clear()
-    page = fresh({'helium': {'global_privacy_control': True}} if on else None)
+    page = fresh()
+    check_signal(failures, site, page, on=False)
+    shell(f'am start -n {PACKAGE}/{SETTINGS} --es show_fragment {PRIVACY_SETTINGS}')
+    scroll_until(lambda: tap_text('Tell sites not to sell or share your data'), 'its switch')
+    shell('input keyevent KEYCODE_BACK')
+    site.headers.clear()
+    shell(f"am start -a android.intent.action.VIEW -d '{SITE}/page?switched=1' {PACKAGE}")
+    page = wait_for(lambda: next((t for t in targets() if t['url'].endswith('?switched=1')), None),
+                    30, 'the page with the switch on')
+    check_signal(failures, site, page, on=True)
+
+
+def check_signal(failures, site, page, on):
+    """Whether PAGE's requests and scripts have the Global Privacy Control signal."""
     wait_for(lambda: '/same' in site.headers, 30, 'the image')
     worker = evaluate(page, WORKER)
     headers = {path: site.headers[path].get('Sec-GPC')
@@ -259,8 +274,7 @@ def main():
     try:
         defaults(failures, site, other)
         hidden(failures)
-        global_privacy_control(failures, site, on=False)
-        global_privacy_control(failures, site, on=True)
+        global_privacy_control(failures, site)
     finally:
         shell(f'cmd locale set-app-locales {PACKAGE}')
         shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete')
