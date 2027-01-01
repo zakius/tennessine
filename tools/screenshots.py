@@ -225,7 +225,7 @@ def stop_device(emulator):
 def open_pages():
     for page in PAGES[1:]:
         shell(f'am start -a android.intent.action.VIEW -d {WIKI}{page} {PACKAGE}')
-        time.sleep(15)  # Let each favicon load before the browser restarts.
+        time.sleep(5)
     # A changed toolbar takes a restart or two (the tabs come back) to show,
     # at the bottom.
     for _ in range(3):
@@ -336,6 +336,17 @@ def main():
             {'name': 'enwikimwclientpreferences', 'value': 'skin-theme-clientpref-night',
              'domain': '.wikipedia.org', 'path': '/'}])
         browser.close()
+        # Restored background tabs can still have placeholder icons. Visit each
+        # one after the final restart, ending on the article shown in the gallery.
+        for title in PAGES:
+            if not tap(resource_id='tab_switcher_button'):
+                sys.exit('screenshots: no tab switcher')
+            time.sleep(2)
+            if tap(text='Got it'):
+                time.sleep(2)
+            if not tap(text=f'{title} - Wikipedia'):
+                sys.exit(f'screenshots: missing tab for {title}')
+            time.sleep(5)
         page = devtools(PAGES[-1])
         page.call('Page.reload')
         time.sleep(6)
