@@ -15,7 +15,7 @@ import org.chromium.components.browser_ui.settings.ChromeSwitchPreference;
 
 /**
  * One of PrivacyOptIns as a switch, for setup and for Settings > Privacy and security, whose XML
- * names it by key (setup.patch): the two Chromium's Settings lacks.
+ * names it by key (setup.patch): the three Chromium's Settings lacks.
  */
 @NullMarked
 public class PrivacyOptInSwitch extends ChromeSwitchPreference {
@@ -23,10 +23,16 @@ public class PrivacyOptInSwitch extends ChromeSwitchPreference {
 
     public PrivacyOptInSwitch(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
-        mOptIn =
-                "outside_links_in_incognito".equals(getKey())
-                        ? PrivacyOptIns.OUTSIDE_LINKS_IN_INCOGNITO
-                        : PrivacyOptIns.HIDE_IP_FROM_WEBRTC;
+        switch (getKey()) {
+            case "global_privacy_control":
+                mOptIn = PrivacyOptIns.GLOBAL_PRIVACY_CONTROL;
+                break;
+            case "outside_links_in_incognito":
+                mOptIn = PrivacyOptIns.OUTSIDE_LINKS_IN_INCOGNITO;
+                break;
+            default:
+                mOptIn = PrivacyOptIns.HIDE_IP_FROM_WEBRTC;
+        }
         init();
     }
 

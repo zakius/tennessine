@@ -15,6 +15,9 @@ starts from a fresh profile with setup finished.
   WebRTC: by default two peer connections in a page connect, and the page sees
   its host candidates as .local names, not the local address. With the privacy
   opt-in that hides it, the page gets no host candidate.
+  Global Privacy Control: by default no request has Sec-GPC and there
+  is no navigator.globalPrivacyControl. With the opt-in, a page, its image
+  and a worker's request send Sec-GPC: 1, and the page and the worker see true.
   What #71 asks that Helium's and Inox's patches already have is off in a
   fresh profile: metrics, network prediction, hyperlink auditing, Safe
   Browsing and its extended reporting, and the privacy sandbox's ad APIs.
@@ -67,6 +70,13 @@ PEERS = """(async () => {
   b.close();
   return {candidates, open};
 })()"""
+
+# A worker that asks for a file of the site and says what it sees.
+WORKER = """new Promise(done => {
+  const worker = new Worker(URL.createObjectURL(new Blob([
+    `fetch('ORIGIN/worker-fetch').then(() => postMessage(navigator.globalPrivacyControl))`])));
+  worker.onmessage = e => done(e.data);
+})""".replace('ORIGIN', SITE)
 
 
 def serve(routes):
@@ -205,6 +215,21 @@ def defaults(failures, site, other):
     check(failures, 'no metrics', metrics is False, metrics)
 
 
+def global_privacy_control(failures, site, on):
+    print(f'Global Privacy Control {"on (the opt-in)" if on else "off"}', flush=True)
+    site.headers.clear()
+    page = fresh({'helium': {'global_privacy_control': True}} if on else None)
+    wait_for(lambda: '/same' in site.headers, 30, 'the image')
+    worker = evaluate(page, WORKER)
+    headers = {path: site.headers[path].get('Sec-GPC')
+               for path in ('/page', '/same', '/worker-fetch')}
+    check(failures, 'Sec-GPC: 1 on every request' if on else 'no request has Sec-GPC',
+          set(headers.values()) == {'1' if on else None}, headers)
+    seen = [evaluate(page, 'navigator.globalPrivacyControl'), worker]
+    check(failures, f'navigator.globalPrivacyControl in the page and its worker: {"true" if on else "none"}',
+          seen == ([True, True] if on else [None, None]), seen)
+
+
 def hidden(failures):
     print('WebRTC hides the local address (the opt-in)', flush=True)
     page = fresh({'webrtc': {'ip_handling_policy': 'default_public_interface_only'}})
@@ -222,7 +247,8 @@ def main():
     html = {'Content-Type': 'text/html'}
     png = {'Content-Type': 'image/png'}
     site = serve({'/page': (200, html, PAGE.encode()), '/same': (200, png, b''),
-                  '/redirect': (302, {'Location': f'{OTHER}/redirected'}, b'')})
+                  '/redirect': (302, {'Location': f'{OTHER}/redirected'}, b''),
+                  '/worker-fetch': (200, html, b'')})
     other = serve({'/img': (200, png, b''), '/redirected': (200, png, b''),
                    '/next': (200, html, b'<title>next</title>')})
     for port, server in ((SITE_PORT, site), (OTHER_PORT, other)):
@@ -233,6 +259,8 @@ def main():
     try:
         defaults(failures, site, other)
         hidden(failures)
+        global_privacy_control(failures, site, on=False)
+        global_privacy_control(failures, site, on=True)
     finally:
         shell(f'cmd locale set-app-locales {PACKAGE}')
         shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete')

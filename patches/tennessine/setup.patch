@@ -117,10 +117,12 @@
  </PreferenceScreen>
 --- a/chrome/android/java/res/xml/privacy_preferences.xml
 +++ b/chrome/android/java/res/xml/privacy_preferences.xml
-@@ -28,6 +28,10 @@
+@@ -28,6 +28,12 @@
          android:key="do_not_track"
          android:title="@string/do_not_track_title"
          android:fragment="org.chromium.chrome.browser.privacy.settings.DoNotTrackSettings" />
++    <org.chromium.chrome.browser.setup.PrivacyOptInSwitch
++        android:key="global_privacy_control" />
 +    <org.chromium.chrome.browser.setup.PrivacyOptInSwitch
 +        android:key="hide_ip_from_webrtc" />
 +    <org.chromium.chrome.browser.setup.PrivacyOptInSwitch
