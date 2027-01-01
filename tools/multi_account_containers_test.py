@@ -34,8 +34,8 @@ from amo_user_agent_test import (AMO, COMMAND_LINE, DESKTOP_UA, OTHER, SITES, ce
                                  set_desktop_site)
 from extensions_test import evaluate
 from screenshots import PACKAGE, SETTINGS, adb, shell, tap
-from xpi_install_test import (clear_downloads, extension_id, shows_text, tap_link, tap_text,
-                              targets, uninstall, wait_for, wait_uninstalled)
+from xpi_install_test import (clear_downloads, close_installed_dialog, extension_id, shows_text,
+                              tap_link, tap_text, targets, uninstall, wait_for, wait_uninstalled)
 
 GECKO_ID = '@testpilot-containers'
 ADDON_ID = extension_id(GECKO_ID)
@@ -177,7 +177,7 @@ def test_install():
     wait_for(lambda: in_background("typeof messageHandler === 'object' &&"
                                    ' !!window.siteAssociation && siteAssociation.supported'),
              30, "the background page's scripts")
-    wait_for(lambda: tap_text(r'Got it'), 30, 'the post-install dialog')
+    close_installed_dialog()
     # Past the popup's introduction.
     in_background("browser.storage.local.set({'onboarding-stage': 8})")
 

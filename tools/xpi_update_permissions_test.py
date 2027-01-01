@@ -29,9 +29,9 @@ from amo_user_agent_test import AMO, COMMAND_LINE, certificate
 from screenshots import PACKAGE, Devtools, adb, shell
 from ublock_test import entry, evaluate, extensions_page
 from xpi_android_listing_test import ANDROID, FakeAmo
-from xpi_install_test import (DEVICE_ROOT, background, clear_downloads, extension_id, shows_text,
-                              signing_root, tap_link, tap_text, targets, uninstall, wait_for, write_page,
-                              xpi)
+from xpi_install_test import (DEVICE_ROOT, background, clear_downloads, close_installed_dialog,
+                              extension_id, shows_text, signing_root, tap_link, tap_text, targets,
+                              uninstall, wait_for, write_page, xpi)
 
 GECKO_ID = 'xpi-update-permissions@tennessine.test'
 ADDON_ID = extension_id(GECKO_ID)
@@ -148,7 +148,7 @@ def install(root):
     publish(root, '1.0')
     tap_link(f'https://{AMO}/install.html')
     wait_for(lambda: tap_text('Add extension'), 30, 'the install prompt')
-    wait_for(lambda: tap_text('Got it'), 30, 'the post-install dialog')
+    close_installed_dialog()
     assert version() == '1.0', f'version {version()} installed'
 
 
