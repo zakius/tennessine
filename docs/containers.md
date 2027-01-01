@@ -22,6 +22,8 @@ Sites in a container can show notifications, and a tap on one goes to the contai
 
 Deleting a container closes its tabs, those not loaded since a restart too, without undo, and forgets its closed tabs. Its cookies and site data are deleted then. A temporary container's data is deleted once no tab or closed tab uses it, checked at each start and after a container is deleted. When Firefox Sync deletes a container that has tabs or data here, a dialog asks whether to delete it here too, which closes its tabs and deletes its data, or keep it, which syncs it back to the other devices. Until you choose, its tabs and data stay; dismissing the dialog asks again at the next start.
 
+**Delete browsing data** clears the cookies, site data and cache of every container along with those outside containers, as in Firefox.
+
 Traffic Control: sites that match a rule open in its container, whichever tab they start in. A navigation that a rule sends elsewhere stops, and its page opens in a new tab beside its tab in the rule's container; the tab it started in closes when it was an empty new tab. In a custom tab or a web app, which have no tabs beside them, the page opens in the browser, where the rule moves it again.
 
 Firefox's Multi-Account Containers installs from its page on addons.mozilla.org or its `.xpi`. It works on these containers and rules, not on its own: a container made, changed or deleted in its popup is the one in Settings, and **Always open this site in** adds a Traffic Control rule. Its shortcuts and its items in the menus of tabs and bookmarks have no place on Android.

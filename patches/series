@@ -163,6 +163,9 @@ patches/tennessine/photo-location.patch
 # Web apps: links out of the app open in the default browser, with per-app scope rules (dubna).
 patches/tennessine/app-links.patch
 # Tab containers, with Traffic Control, from dubna; Android's tabs, menu and Settings are ours.
+# Helium's patch lets Delete browsing data clear more partitions than the default one; dubna's has
+# it clear our containers'.
+helium/patches/helium/core/containers/clear-data.patch
 dubna/patches/containers.patch
 patches/tennessine/containers.patch
 patches/tennessine/containers-ui.patch
