@@ -50,8 +50,9 @@ public final class PrivacyOptIns {
     public static final int BLOCK_THIRD_PARTY_COOKIES = 0;
     public static final int HIDE_IP_FROM_WEBRTC = 1;
     public static final int DO_NOT_TRACK = 2;
-    public static final int OUTSIDE_LINKS_IN_INCOGNITO = 3;
-    public static final int COUNT = 4;
+    public static final int GLOBAL_PRIVACY_CONTROL = 3;
+    public static final int OUTSIDE_LINKS_IN_INCOGNITO = 4;
+    public static final int COUNT = 5;
 
     // prefs::kWebRTCIPHandlingPolicy, and blink's kWebRTCIPHandling* values that show the local
     // address.
@@ -82,6 +83,8 @@ public final class PrivacyOptIns {
                 return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_WEBRTC");
             case DO_NOT_TRACK:
                 return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_DO_NOT_TRACK");
+            case GLOBAL_PRIVACY_CONTROL:
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_GPC");
             default:
                 return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_OUTSIDE_LINKS");
         }
@@ -95,6 +98,8 @@ public final class PrivacyOptIns {
                 return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_WEBRTC_DESCRIPTION");
             case DO_NOT_TRACK:
                 return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_DO_NOT_TRACK_DESCRIPTION");
+            case GLOBAL_PRIVACY_CONTROL:
+                return BrowserTrafficBridge.string("IDS_PRIVACY_OPT_IN_GPC_DESCRIPTION");
             default:
                 return BrowserTrafficBridge.string(
                         "IDS_PRIVACY_OPT_IN_OUTSIDE_LINKS_TAB_DESCRIPTION");
@@ -112,6 +117,8 @@ public final class PrivacyOptIns {
                 return !policy.equals(WEBRTC_SHOWN) && !policy.equals(WEBRTC_SHOWN_TOO);
             case DO_NOT_TRACK:
                 return prefs.getBoolean(Pref.ENABLE_DO_NOT_TRACK);
+            case GLOBAL_PRIVACY_CONTROL:
+                return prefs.getBoolean(Pref.HELIUM_GLOBAL_PRIVACY_CONTROL);
             default:
                 return outsideLinksInIncognito();
         }
@@ -131,6 +138,9 @@ public final class PrivacyOptIns {
                 break;
             case DO_NOT_TRACK:
                 prefs.setBoolean(Pref.ENABLE_DO_NOT_TRACK, on);
+                break;
+            case GLOBAL_PRIVACY_CONTROL:
+                prefs.setBoolean(Pref.HELIUM_GLOBAL_PRIVACY_CONTROL, on);
                 break;
             default:
                 ContextUtils.getAppSharedPreferences()
@@ -152,6 +162,9 @@ public final class PrivacyOptIns {
                 break;
             case DO_NOT_TRACK:
                 prefs.clearPref(Pref.ENABLE_DO_NOT_TRACK);
+                break;
+            case GLOBAL_PRIVACY_CONTROL:
+                prefs.clearPref(Pref.HELIUM_GLOBAL_PRIVACY_CONTROL);
                 break;
             default:
                 ContextUtils.getAppSharedPreferences().edit().remove(OUTSIDE_LINKS_KEY).apply();

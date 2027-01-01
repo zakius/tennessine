@@ -39,6 +39,12 @@ patches/tennessine/helium-google-features-android.patch
 helium/patches/helium/core/remove-dead-web-apis.patch
 patches/tennessine/helium-speech-recognition-android.patch
 helium/patches/helium/core/component-updates.patch
+# No stack sampling profiler: it samples threads for metrics nothing uploads. Helium's patch,
+# copied until a release has it (imputnet/helium#3270).
+patches/tennessine/disable-stack-profiler.patch
+# Global Privacy Control's pref, in place of Chromium's own setting, which only users it places in
+# California get. Its switch is ours (src/chrome/browser/setup).
+helium/patches/helium/core/network/global-privacy-control-pref.patch
 # Browser traffic, from dubna: what the browser downloads by itself, and which way it goes.
 dubna/patches/browser-traffic.patch
 patches/tennessine/helium-google-android.patch

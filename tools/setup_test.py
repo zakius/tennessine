@@ -261,6 +261,7 @@ def paranoid(failures):
     def privacy():
         prefs = read_json(PREFERENCES)
         return (prefs.get('enable_do_not_track') is True
+                and prefs.get('helium', {}).get('global_privacy_control') is True
                 and prefs.get('webrtc', {}).get('ip_handling_policy')
                 == 'default_public_interface_only'
                 # content_settings::CookieControlsMode::kBlockThirdParty
