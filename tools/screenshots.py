@@ -3,7 +3,7 @@
 `tennessine`, x86_64; started here when no device is attached, and stopped
 again) or an attached device with root. The APK is installed on a cleared
 profile, run once past its first run, then set up to show its features: the
-address bar at the bottom, where the menu, the extensions menu and the tab
+address bar at the bottom, where the menu, the extension popup and the tab
 list follow it, and a rearranged toolbar with its settings screen. Pages come
 from Wikipedia, in its dark theme, so run it online. Saves OUT/<scene>.webp.
 
@@ -336,6 +336,17 @@ def main():
             {'name': 'enwikimwclientpreferences', 'value': 'skin-theme-clientpref-night',
              'domain': '.wikipedia.org', 'path': '/'}])
         browser.close()
+        # Restored background tabs can still have placeholder icons. Visit each
+        # one after the final restart, ending on the article shown in the gallery.
+        for title in PAGES:
+            if not tap(resource_id='tab_switcher_button'):
+                sys.exit('screenshots: no tab switcher')
+            time.sleep(2)
+            if tap(text='Got it'):
+                time.sleep(2)
+            if not tap(text=f'{title} - Wikipedia'):
+                sys.exit(f'screenshots: missing tab for {title}')
+            time.sleep(5)
         page = devtools(PAGES[-1])
         page.call('Page.reload')
         time.sleep(6)
@@ -353,6 +364,10 @@ def main():
             time.sleep(3)
             if tap(text='Got it'):  # a one-time tip over the tab list
                 time.sleep(2)
+            if button == 'extensions_menu_button':
+                if not tap(text='uBlock Origin'):
+                    sys.exit('screenshots: no uBlock Origin in the extensions menu')
+                time.sleep(3)
             capture(out / name)
             shell('input keyevent KEYCODE_BACK')
             time.sleep(2)
