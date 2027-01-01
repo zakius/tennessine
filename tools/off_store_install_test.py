@@ -53,8 +53,8 @@ from pathlib import Path
 
 import overlay_app
 from screenshots import PACKAGE, Devtools, adb, shell
-from xpi_install_test import (background, shows_text, tap_link, tap_text, uninstall, wait_for,
-                              wait_uninstalled)
+from xpi_install_test import (background, close_installed_dialog, shows_text, tap_link, tap_text,
+                              uninstall, wait_for, wait_uninstalled)
 
 OPERA = 'addons.opera.com'
 OPERA_CDN = 'addons-extensions.operacdn.com'
@@ -292,7 +292,7 @@ def expect_install(addon_id):
                                   expression='window.started === true')['result']['value'],
              30, 'its background script')
     session.close()
-    wait_for(lambda: tap_text(r'Got it'), 30, 'the post-install dialog')
+    close_installed_dialog()
     uninstall(addon_id)
 
 

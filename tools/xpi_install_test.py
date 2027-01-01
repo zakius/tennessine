@@ -239,11 +239,21 @@ def wait_uninstalled(*addon_ids):
     wait_for(saved, 30, 'the profile without the add-on')
 
 
+def screen():
+    """The views on screen, as uiautomator's XML. It gets killed under a high load: try again."""
+    for left in reversed(range(5)):
+        try:
+            shell('uiautomator dump /sdcard/ui.xml')
+            return shell('cat /sdcard/ui.xml')
+        except subprocess.CalledProcessError:
+            if not left:
+                raise
+            time.sleep(1)
+
+
 def tap_text(pattern):
     """Taps the view whose text matches PATTERN; False if none shows."""
-    shell('uiautomator dump /sdcard/ui.xml')
-    xml = shell('cat /sdcard/ui.xml')
-    for node in re.finditer(r'<node [^>]*>', xml):
+    for node in re.finditer(r'<node [^>]*>', screen()):
         text = re.search(r' text="([^"]*)"', node.group())
         bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node.group())
         if text and bounds and re.fullmatch(pattern, text.group(1)):
@@ -255,14 +265,21 @@ def tap_text(pattern):
 
 def shows_text(text):
     """Whether a view on screen has TEXT in its text."""
-    try:
-        shell('uiautomator dump /sdcard/ui.xml')
-    except subprocess.CalledProcessError:
-        return False  # uiautomator, killed under a high load: try again
-    xml = shell('cat /sdcard/ui.xml')
     # The dump escapes quotes: ' is &apos;.
     return any(text in html.unescape(found)
-               for found in re.findall(r' text="([^"]*)"', xml))
+               for found in re.findall(r' text="([^"]*)"', screen()))
+
+
+def close_installed_dialog():
+    """Closes the dialog that follows an install. While one waits, even on a tab in the
+    background, Android shows no message, such as an install error."""
+    def closed():
+        # On a busy machine a tap can miss the button, as the dialog still moves in.
+        tap_text('Got it')
+        time.sleep(2)  # its way out, when another tap would hit the page below
+        return not shows_text('Got it')
+    wait_for(lambda: shows_text('Got it'), 30, 'the post-install dialog')
+    wait_for(closed, 30, 'the post-install dialog to close')
 
 
 def downloaded():
@@ -376,9 +393,7 @@ def run_once(port, addon_id, again):
     addresses = session.call('Runtime.evaluate', returnByValue=True, expression='''
         [location.protocol, browser.runtime.getURL('')]''')['result'].get('value')
     assert addresses == ['moz-extension:', f'moz-extension://{addon_id}/'], addresses
-    # The post-install dialog, on the tab: while one waits, even on a tab in
-    # the background, Android shows no message, such as an install error.
-    wait_for(lambda: tap_text(r'Got it'), 30, 'the post-install dialog')
+    close_installed_dialog()
     check_files_from_a_page(f'http://localhost:{port}/test.html', addon_id)
     open_file_in_a_tab(addon_id)
     # The provider waits for its window to be visible. An immediate 302
@@ -419,7 +434,7 @@ def run_unsigned(url, addon_id):
     """)
     assert 'signed' in result['result'].get('value', ''), result
     session.close()
-    wait_for(lambda: tap_text(r'Got it'), 30, 'the post-install dialog')
+    close_installed_dialog()
     uninstall(addon_id)
 
 
