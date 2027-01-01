@@ -1,0 +1,26 @@
+# PDF files from other apps (content:// links of type application/pdf) open in the browser, as in
+# Firefox (zakius/tennessine#71). Chromium has the activity for it on desktop Android only, behind
+# a feature, and only where Android's PDF viewer can edit. tennessine offers it wherever that viewer
+# shows a page's PDF: Android 15 and later, and 12 to 14 with Play system updates.
+--- a/chrome/browser/flags/android/chrome_feature_list.cc
++++ b/chrome/browser/flags/android/chrome_feature_list.cc
+@@ -957,7 +957,7 @@
+ BASE_FEATURE(kPageAnnotationsService, base::FEATURE_DISABLED_BY_DEFAULT);
+ BASE_FEATURE(kPageContentProvider, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kPartnerCustomizationsUma, base::FEATURE_DISABLED_BY_DEFAULT);
+-BASE_FEATURE(kPdfLauncherActivity, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kPdfLauncherActivity, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kPdfReuseFragment, base::FEATURE_DISABLED_BY_DEFAULT);
+ BASE_FEATURE(kPersistAcrossReboots, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kPersistAcrossRebootsDebugLogs, base::FEATURE_DISABLED_BY_DEFAULT);
+--- a/chrome/browser/ui/android/pdf/java/src/org/chromium/chrome/browser/pdf/PdfUtils.java
++++ b/chrome/browser/ui/android/pdf/java/src/org/chromium/chrome/browser/pdf/PdfUtils.java
+@@ -273,7 +273,7 @@
+                             new ComponentName(context, PDF_LAUNCHER_ACTIVITY_ALIAS);
+ 
+                     boolean isEnabled =
+-                            isPlatformSupportedForEdit()
++                            isPlatformSupported()
+                                     && ChromeFeatureList.sPdfLauncherActivity.isEnabled();
+                     int newState =
+                             isEnabled
