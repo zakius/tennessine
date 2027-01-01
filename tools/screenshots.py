@@ -3,7 +3,7 @@
 `tennessine`, x86_64; started here when no device is attached, and stopped
 again) or an attached device with root. The APK is installed on a cleared
 profile, run once past its first run, then set up to show its features: the
-address bar at the bottom, where the menu, the extensions menu and the tab
+address bar at the bottom, where the menu, the extension popup and the tab
 list follow it, and a rearranged toolbar with its settings screen. Pages come
 from Wikipedia, in its dark theme, so run it online. Saves OUT/<scene>.webp.
 
@@ -225,7 +225,7 @@ def stop_device(emulator):
 def open_pages():
     for page in PAGES[1:]:
         shell(f'am start -a android.intent.action.VIEW -d {WIKI}{page} {PACKAGE}')
-        time.sleep(5)
+        time.sleep(15)  # Let each favicon load before the browser restarts.
     # A changed toolbar takes a restart or two (the tabs come back) to show,
     # at the bottom.
     for _ in range(3):
@@ -353,6 +353,10 @@ def main():
             time.sleep(3)
             if tap(text='Got it'):  # a one-time tip over the tab list
                 time.sleep(2)
+            if button == 'extensions_menu_button':
+                if not tap(text='uBlock Origin'):
+                    sys.exit('screenshots: no uBlock Origin in the extensions menu')
+                time.sleep(3)
             capture(out / name)
             shell('input keyevent KEYCODE_BACK')
             time.sleep(2)
