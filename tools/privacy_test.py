@@ -219,6 +219,7 @@ def defaults(failures, site, other):
 
 def global_privacy_control(failures, site):
     print('Global Privacy Control', flush=True)
+    shell(f'cmd locale set-app-locales {PACKAGE} --locales en-US')  # for the switch's label
     site.headers.clear()
     page = fresh()
     check_signal(failures, site, page, on=False)
