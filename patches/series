@@ -166,6 +166,9 @@ dubna/patches/firefox-add-ons.patch
 dubna/patches/disabled-extension-files.patch
 # The bundled uBlock Origin cannot pass a click to a page it scripts or messages.
 dubna/patches/ublock-user-gesture.patch
+# A long press gives extensions' content scripts a mousedown before the menu opens, never the page,
+# from dubna.
+dubna/patches/long-press-mousedown.patch
 # With page preloading off, no page prefetches, prerenders or connects ahead of time, from dubna.
 dubna/patches/page-preloading.patch
 # Settings > App icon: the launcher icon, one of several activity-aliases.
