@@ -200,7 +200,8 @@ public class ContainersSettings extends ChromeBaseSettingsFragment {
     private static boolean sameRule(Rule a, Rule b) {
         return a.urlFilter.equals(b.urlFilter)
                 && a.container.equals(b.container)
-                && a.enabled == b.enabled;
+                && a.enabled == b.enabled
+                && a.includeSubdomains == b.includeSubdomains;
     }
 
     private void showError(String error) {
@@ -485,6 +486,10 @@ public class ContainersSettings extends ChromeBaseSettingsFragment {
                                                                             - 1),
                                                             enabled.isChecked());
                                             if (current >= 0) {
+                                                changed.includeSubdomains =
+                                                        rule.includeSubdomains
+                                                                && rule.urlFilter.equals(
+                                                                        changed.urlFilter);
                                                 saved.set(current, changed);
                                             } else {
                                                 saved.add(changed);
