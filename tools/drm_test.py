@@ -113,8 +113,8 @@ def main():
             shell(f'am force-stop {PACKAGE}')
             uid = shell(f'stat -c %u {DATA}').strip()
             for name, path in FILES.items():
-                shell(f"if [ -e {BACKUP}{name} ]; then cp {BACKUP}{name} '{path}';"
-                      f" chown {uid}:{uid} '{path}'; restorecon '{path}'; rm {BACKUP}{name};"
+                shell(f"if [ -e {BACKUP}{name} ]; then cp {BACKUP}{name} '{path}'"
+                      f" && chown {uid}:{uid} '{path}' && restorecon '{path}' && rm {BACKUP}{name};"
                       f" else rm -f '{path}'; fi")
             adb('reverse', '--remove', f'tcp:{port}')
             server.shutdown()

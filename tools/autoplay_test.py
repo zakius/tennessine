@@ -228,8 +228,9 @@ def main():
         finally:
             shell(f'am force-stop {PACKAGE}')
             uid = shell(f'stat -c %u {DATA}').strip()
-            shell(f"if [ -e {BACKUP} ]; then cp {BACKUP} '{PREFERENCES}';"
-                  f" chown {uid}:{uid} '{PREFERENCES}'; restorecon '{PREFERENCES}'; rm {BACKUP};"
+            shell(f"if [ -e {BACKUP} ]; then cp {BACKUP} '{PREFERENCES}'"
+                  f" && chown {uid}:{uid} '{PREFERENCES}' && restorecon '{PREFERENCES}'"
+                  f" && rm {BACKUP};"
                   f" else rm -f '{PREFERENCES}'; fi")
             adb('reverse', '--remove', f'tcp:{port}')
             server.shutdown()
