@@ -6,6 +6,7 @@
 # the browser process died opens, where the ID in its Intent crashed the browser. windows.create()
 # fails when its window can't open, for example when there are too many, where it never answered,
 # and its window doesn't get the ID of one that is still closing, which could end it.
+# APIs that go through all windows, such as windows.getLastFocused(), skip those no extension sees.
 # Our own code, written for tennessine.
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
@@ -111,9 +112,26 @@
          // Finally, destroy the activity. This must be after destroying ActivityWindowAndroid
          // because it has a reference to the Activity.
          super.onDestroy();
+@@ -709,6 +723,16 @@
+         if (intent == null) return;
+         if (ShareHelper.isCleanerIntent(intent)) return;
+         mNativeInitializationController.onNewIntent(intent);
++        // tennessine: the window that native code waits for is still this one.
++        int pendingWindowId =
++                IntentUtils.safeGetIntExtra(
++                        getIntent(),
++                        ChromeAndroidTaskTracker.EXTRA_PENDING_BROWSER_WINDOW_TASK_ID,
++                        /* defaultValue= */ -1);
++        if (pendingWindowId != -1) {
++            intent.putExtra(
++                    ChromeAndroidTaskTracker.EXTRA_PENDING_BROWSER_WINDOW_TASK_ID, pendingWindowId);
++        }
+         setIntent(intent);
+     }
+ 
 --- a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiInstanceManagerApi31.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiInstanceManagerApi31.java
-@@ -430,7 +430,12 @@
+@@ -430,7 +430,11 @@
              // activity in this scenario.
              if (MultiWindowUtils.isWithinInstanceLimit(appTaskIds)) {
                  for (int i = 0; i < TabWindowManager.MAX_SELECTORS_1000; ++i) {
@@ -122,11 +140,88 @@
 +                    // its instance is gone. A new window with its ID can find no place for its own
 +                    // tab models, and finishes.
 +                    if (!ChromeMultiInstancePersistentStore.hasInstance(i)
-+                            && TabWindowManagerSingleton.getInstance().getTabModelSelectorById(i)
-+                                    == null) {
++                            && MultiWindowUtils.getActivityById(i) == null) {
                          logNewInstanceId(i, appTaskInfos);
                          TabbedStartupWindowPolicyDelegate.getInstance()
                                  .claimStartupPolicy(isIncognitoIntent, StartupMode.NEW_WINDOW);
+--- a/chrome/browser/extensions/api/sessions/sessions_api.cc
++++ b/chrome/browser/extensions/api/sessions/sessions_api.cc
+@@ -861,6 +861,12 @@
+ 
+ void SessionsRestoreFunction::OnBrowserWindowCreated(
+     BrowserWindowInterface* browser) {
++  // tennessine: the window didn't open, for example because of the limit.
++  if (!browser) {
++    Respond(Error(ExtensionTabUtil::kBrowserWindowNotAllowed));
++    return;
++  }
++
+   TabListInterface* new_tab_list = TabListInterface::From(browser);
+   CHECK(new_tab_list);
+ 
+@@ -1052,6 +1058,12 @@
+     std::vector<BrowserWindowInterface*> browsers) {
+   // Will always create one browser because we only restore one window per call.
+   CHECK_EQ(1u, browsers.size(), base::NotFatalUntil::M161);
++  // tennessine: the window didn't open, for example because of the limit.
++  if (!browsers[0]) {
++    Respond(Error(ExtensionTabUtil::kBrowserWindowNotAllowed));
++    return;
++  }
++
+   Respond(GetRestoredWindowResult(ExtensionTabUtil::GetWindowId(browsers[0])));
+ }
+ 
+--- a/chrome/browser/extensions/api/tab_groups/tab_groups_api.cc
++++ b/chrome/browser/extensions/api/tab_groups/tab_groups_api.cc
+@@ -148,9 +148,14 @@
+           return true;
+         }
+ 
+-        if (!BrowserExtensionWindowController::From(browser_window_interface)
+-                 ->IsVisibleToTabsAPIForExtension(
+-                     extension(), /*allow_dev_tools_windows=*/false)) {
++        // tennessine: on a phone, a window has a browser window for its normal
++        // and for its incognito tabs, and only the one it started with has a
++        // controller.
++        WindowController* controller =
++            BrowserExtensionWindowController::From(browser_window_interface);
++        if (!controller ||
++            !controller->IsVisibleToTabsAPIForExtension(
++                extension(), /*allow_dev_tools_windows=*/false)) {
+           return true;
+         }
+ 
+--- a/chrome/browser/extensions/api/tabs/windows_util.cc
++++ b/chrome/browser/extensions/api/tabs/windows_util.cc
+@@ -76,6 +76,12 @@
+ bool CanOperateOnWindow(const ExtensionFunction* function,
+                         const extensions::WindowController* controller,
+                         extensions::WindowController::TypeFilter filter) {
++  // tennessine: on a phone, a window has a browser window for its normal and for
++  // its incognito tabs, and only the one it started with has a controller.
++  if (!controller) {
++    return false;
++  }
++
+   if (filter && !controller->MatchesFilter(filter)) {
+     return false;
+   }
+--- a/chrome/browser/extensions/chrome_extension_host_delegate.cc
++++ b/chrome/browser/extensions/chrome_extension_host_delegate.cc
+@@ -153,6 +153,12 @@
+     blink::mojom::WindowFeatures window_features,
+     bool user_gesture,
+     BrowserWindowInterface* browser) {
++#if BUILDFLAG(IS_ANDROID)
++  // tennessine: the window didn't open, for example because of the limit.
++  if (!browser) {
++    return;
++  }
++#endif
+   CHECK(browser);
+ #if BUILDFLAG(IS_ANDROID)
+   // Android does not support "navigating" to an existing web contents. Navigate
 --- a/chrome/browser/ui/browser_window/internal/android/java/src/org/chromium/chrome/browser/ui/browser_window/ChromeAndroidTaskImpl.java
 +++ b/chrome/browser/ui/browser_window/internal/android/java/src/org/chromium/chrome/browser/ui/browser_window/ChromeAndroidTaskImpl.java
 @@ -41,6 +41,8 @@
@@ -138,7 +233,7 @@
  import org.chromium.chrome.browser.tabmodel.IncognitoTabModel;
  import org.chromium.chrome.browser.tabmodel.IncognitoTabModelObserver;
  import org.chromium.chrome.browser.tabmodel.SupportedProfileType;
-@@ -400,6 +402,29 @@
+@@ -400,6 +402,43 @@
                  }
              };
  
@@ -148,16 +243,30 @@
 +     * last incognito tab elsewhere or resuming another window would destroy the profile.
 +     */
 +    private static final class PendingIncognitoWindow implements IncognitoTabHost {
++        private final int mPendingId;
++
++        PendingIncognitoWindow(int pendingId) {
++            mPendingId = pendingId;
++        }
++
 +        @Override
 +        public boolean hasIncognitoTabs() {
 +            return false;
 +        }
 +
 +        @Override
-+        public void closeAllIncognitoTabs() {}
++        public void closeAllIncognitoTabs() {
++            // Later, because it unregisters this host, and the caller is going through them.
++            ThreadUtils.postOnUiThread(
++                    () ->
++                            ChromeAndroidTaskTrackerImpl.getInstance()
++                                    .cancelPendingWindow(mPendingId));
++        }
 +
 +        @Override
-+        public void closeAllIncognitoTabsOnInit() {}
++        public void closeAllIncognitoTabsOnInit() {
++            closeAllIncognitoTabs();
++        }
 +
 +        @Override
 +        public boolean isActiveModel() {
@@ -168,7 +277,7 @@
      private static final class IncognitoTabModelObserverImpl implements IncognitoTabModelObserver {
          private final ChromeAndroidTaskImpl mChromeAndroidTaskImpl;
          private final InternalActivityScopedObjects mInternalActivityScopedObjects;
-@@ -481,6 +506,7 @@
+@@ -481,6 +520,7 @@
      private @Nullable Integer mId;
      private long mLastActivatedTimeMillis;
      private @Nullable PendingTaskInfo mPendingTaskInfo;
@@ -176,12 +285,12 @@
      private @State int mState;
  
      /**
-@@ -615,12 +641,27 @@
+@@ -615,12 +655,27 @@
                          mInitialProfile,
                          pendingTaskInfo.mCreateParams.getWindowType(),
                          /* activityWindowAndroid= */ null);
 +        if (isInitialProfileIncognito()) {
-+            mPendingIncognitoWindow = new PendingIncognitoWindow();
++            mPendingIncognitoWindow = new PendingIncognitoWindow(pendingTaskInfo.mPendingTaskId);
 +            IncognitoTabHostRegistry.getInstance().register(mPendingIncognitoWindow);
 +        }
  
@@ -204,15 +313,26 @@
      @Override
      public @Nullable Integer getId() {
          ThreadUtils.assertOnUiThread();
-@@ -704,6 +745,7 @@
-             taskCreationCallbackForNative.onResult(browserWindow.getOrCreateLegacyNativePtr());
+@@ -699,11 +754,16 @@
+             assert mActivityScopedObjectsDeque.size() == 1
+                     : "#completePendingCreate() called in an invalid state";
+             var internalActivityScopedObjects = mActivityScopedObjectsDeque.peekFirst();
+-            var browserWindow = internalActivityScopedObjects.getBrowserWindowForCurrentProfile();
++            // tennessine: not the current tab model's, because on a phone another app's link can
++            // have switched the window to the normal one already.
++            var browserWindow =
++                    internalActivityScopedObjects.mAndroidBrowserWindows.get(mInitialProfile);
+ 
+-            taskCreationCallbackForNative.onResult(browserWindow.getOrCreateLegacyNativePtr());
++            taskCreationCallbackForNative.onResult(
++                    browserWindow == null ? 0L : browserWindow.getOrCreateLegacyNativePtr());
          }
          mPendingTaskInfo = null;
 +        releasePendingIncognitoWindow();
      }
  
      @Override
-@@ -883,6 +925,7 @@
+@@ -883,6 +943,7 @@
              mPendingTaskInfo.destroy();
              mPendingTaskInfo = null;
          }
