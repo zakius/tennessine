@@ -247,15 +247,26 @@ class Test:
         wait_for(lambda: pages(other, 'more.html'), 20, "the other extension's page")
         check("another extension's page", other[:10])
 
-        # A page that has not answered yet, in a tab that another extension opens in the screen.
+        # A page that has not answered yet, in a tab that another extension opens in the screen and
+        # activates. It stays behind the options page. Then that page's tab closes.
         self.open_screen()
         self.wait_options_toolbar()
-        run(other, BACKGROUND, f"""
+        options = run(other, BACKGROUND, f"""
             const [tab] = await new Promise(done =>
                 chrome.tabs.query({{windowType: "popup"}}, done));
-            await new Promise(done => chrome.tabs.create(
-                {{windowId: tab.windowId, url: "{self.slow_url}/never"}}, done));""")
-        check('a page that still loads', '127.0.0.1')
+            const loading = await new Promise(done => chrome.tabs.create(
+                {{windowId: tab.windowId, url: "{self.slow_url}/never"}}, done));
+            await new Promise(done => chrome.tabs.update(loading.id, {{active: true}}, done));
+            return tab.id;""")
+        time.sleep(3)
+        if toolbar('title_bar') == SCREEN:
+            visible = run(self.addon, 'options.html', 'return document.visibilityState;')
+            assert visible == 'visible', "a page that still loads shows under the add-on's name"
+        run(other, BACKGROUND, f'await new Promise(done => chrome.tabs.remove({options}, done));')
+        wait_for(lambda: not pages(self.addon, 'options.html'), 20, 'the options page to close')
+        time.sleep(3)
+        assert not screen_shown() or toolbar('title_bar') != SCREEN, \
+            "a page that still loads shows under the add-on's name once the options are closed"
 
     def run_restored_website(self):
         """Android ends the browser behind the screen and starts it again, with a website in the
