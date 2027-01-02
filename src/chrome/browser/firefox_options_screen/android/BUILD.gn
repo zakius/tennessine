@@ -1,0 +1,16 @@
+# Copyright 2026 The tennessine Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# The JNI of FirefoxOptionsScreen.java, the screen of a Firefox add-on's options
+# page, for dubna's firefox_options_screen.h. Its Java joins chrome_java through
+# tennessine_java.gni.
+source_set("android") {
+  sources = [ "firefox_options_screen_android.cc" ]
+  deps = [
+    "//base",
+    "//chrome/android:chrome_jni_headers",
+    "//ui/android",
+    "//url",
+  ]
+}

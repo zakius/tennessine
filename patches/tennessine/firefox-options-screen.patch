@@ -1,0 +1,145 @@
+# A Firefox add-on's options page without open_in_tab opens in its own screen, as in Firefox for
+# Android: a custom tab over the user's page (src/chrome/browser/firefox_options_screen), with the
+# add-on's name as its title and a back button, and no menu. Its window has the type APP_POPUP,
+# which nothing else has on Android and by which dubna's firefox_options_screen.h knows it, and
+# comes after the others in the order of activation: the user's window stays the current one.
+# Our own code, written for tennessine.
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -3004,6 +3004,8 @@ if (_is_default_toolchain) {
+     sources += [ "//chrome/browser/browser_traffic/android/java/src/org/chromium/chrome/browser/browser_traffic/BrowserTrafficBridge.java" ]
+     # tennessine: an extension's home page (chrome/browser/extension_homepage).
+     sources += [ "//chrome/browser/extension_homepage/android/java/src/org/chromium/chrome/browser/extension_homepage/ExtensionHomepage.java" ]
++    # tennessine: a Firefox add-on's options (chrome/browser/firefox_options_screen).
++    sources += [ "//chrome/browser/firefox_options_screen/android/java/src/org/chromium/chrome/browser/firefox_options_screen/FirefoxOptionsScreen.java" ]
+   }
+ 
+   source_set("chrome_test_util") {
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/BaseCustomTabActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/BaseCustomTabActivity.java
+@@ -107,6 +107,7 @@ import org.chromium.chrome.browser.custo
+ import org.chromium.chrome.browser.customtabs.features.toolbar.CustomTabBrowserControlsVisibilityDelegate;
+ import org.chromium.chrome.browser.customtabs.features.toolbar.CustomTabToolbarColorController;
+ import org.chromium.chrome.browser.customtabs.features.toolbar.CustomTabToolbarCoordinator;
++import org.chromium.chrome.browser.firefox_options_screen.FirefoxOptionsScreen;
+ import org.chromium.chrome.browser.flags.ActivityType;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.flags.CustomTabProfileType;
+@@ -2038,7 +2039,10 @@ public abstract class BaseCustomTabActiv
+                 break;
+             // Popups.
+             case CustomTabsUiType.POPUP:
+-                return BrowserWindowType.POPUP;
++                // tennessine: a Firefox add-on's options (FirefoxOptionsScreen).
++                return FirefoxOptionsScreen.isShownIn(this)
++                        ? BrowserWindowType.APP_POPUP
++                        : BrowserWindowType.POPUP;
+             // Progressive web apps.
+             case CustomTabsUiType.MINIMAL_UI_WEBAPP:
+             /* Fallthrough */
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarCoordinator.java
+@@ -39,6 +39,7 @@ import org.chromium.chrome.browser.custo
+ import org.chromium.chrome.browser.customtabs.content.CustomTabActivityNavigationController;
+ import org.chromium.chrome.browser.customtabs.content.CustomTabActivityTabProvider;
+ import org.chromium.chrome.browser.customtabs.features.desktop_popup_header.DesktopPopupHeaderUtils;
++import org.chromium.chrome.browser.firefox_options_screen.FirefoxOptionsScreen;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.share.ShareDelegate.ShareOrigin;
+ import org.chromium.chrome.browser.share.ShareDelegateSupplier;
+@@ -214,6 +215,10 @@ public class CustomTabToolbarCoordinator
+             manager.setToolbarShadowVisibility(View.GONE);
+         }
+         showCustomButtonsOnToolbar();
++        // tennessine: a Firefox add-on's options have a title and a back button only.
++        if (FirefoxOptionsScreen.isShownIn(mActivity)) {
++            manager.hideMenuButtonPersistently(TokenHolder.INVALID_TOKEN);
++        }
+ 
+         if (WebAppHeaderUtils.isWebAppHeaderEnabled(mIntentDataProvider)
+                 && mDesktopWindowStateManager != null) {
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbar.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbar.java
+@@ -72,6 +72,7 @@ import org.chromium.chrome.browser.custo
+ import org.chromium.chrome.browser.customtabs.features.branding.ToolbarBrandingOverlayCoordinator;
+ import org.chromium.chrome.browser.customtabs.features.branding.ToolbarBrandingOverlayProperties;
+ import org.chromium.chrome.browser.ephemeraltab.EphemeralTabCoordinator;
++import org.chromium.chrome.browser.firefox_options_screen.FirefoxOptionsScreen;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.omnibox.LocationBar;
+ import org.chromium.chrome.browser.omnibox.LocationBarDataProvider;
+@@ -640,7 +641,12 @@ public class CustomTabToolbar extends To
+     protected void onNavigatedToDifferentPage() {
+         super.onNavigatedToDifferentPage();
+         assumeNonNull(mLocationBarModel).notifyTitleChanged();
+-        if (mLocationBar.isShowingTitleOnly()) {
++        // tennessine: a Firefox add-on's options. A website opened there shows its address.
++        if (FirefoxOptionsScreen.isShownIn(getContext())) {
++            GURL url = assumeNonNull(getCurrentTab()).getUrl();
++            boolean isAddOnPage = FirefoxOptionsScreen.getTitle(getContext(), url) != null;
++            if (mLocationBar.isShowingTitleOnly() != isAddOnPage) setUrlBarHidden(isAddOnPage);
++        } else if (mLocationBar.isShowingTitleOnly()) {
+             if (mFirstUrl == null || mFirstUrl.isEmpty()) {
+                 mFirstUrl = assumeNonNull(getCurrentTab()).getUrl();
+             } else {
+@@ -1444,6 +1450,12 @@ public class CustomTabToolbar extends To
+ 
+         private void updateTitleBar() {
+             if (mCurrentlyShowingBranding) return;
++            // tennessine: a Firefox add-on's options are under its name, as in Firefox.
++            String addOnName = FirefoxOptionsScreen.getTitle(getContext(), getUrl());
++            if (addOnName != null) {
++                mTitleBar.setText(addOnName);
++                return;
++            }
+             String title = mLocationBarDataProvider.getTitle();
+ 
+             // If the url is about:blank, we shouldn't show a title as it is prone to spoofing.
+--- a/chrome/android/tennessine_java.gni
++++ b/chrome/android/tennessine_java.gni
+@@ -17,6 +17,7 @@ tennessine_java_sources = [
+   "//chrome/browser/setup/android/java/src/org/chromium/chrome/browser/setup/PrivacyOptInSwitch.java",
+   "//chrome/browser/setup/android/java/src/org/chromium/chrome/browser/setup/SetupSettings.java",
+   "//chrome/browser/extension_homepage/android/java/src/org/chromium/chrome/browser/extension_homepage/ExtensionHomepage.java",
++  "//chrome/browser/firefox_options_screen/android/java/src/org/chromium/chrome/browser/firefox_options_screen/FirefoxOptionsScreen.java",
+ ]
+ 
+ tennessine_java_deps = [
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1049,6 +1049,8 @@ source_set("core") {
+     "//chrome/browser/browser_traffic/android",
+     # tennessine: an extension's home page (ExtensionHomepage.java).
+     "//chrome/browser/extension_homepage/android",
++    # tennessine: a Firefox add-on's options (FirefoxOptionsScreen.java).
++    "//chrome/browser/firefox_options_screen/android",
+     # tennessine: Opera's add-on store's user agent.
+     "//chrome/browser/off_store_installs",
+     ":active_use_util",
+--- a/chrome/browser/ui/browser_window/internal/android/browser_window_interface_iterator_android.cc
++++ b/chrome/browser/ui/browser_window/internal/android/browser_window_interface_iterator_android.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ 
++#include <algorithm>
++
+ #include "base/android/jni_android.h"
+ #include "chrome/browser/ui/browser_window/internal/android/android_browser_window_enumerator.h"
+ #include "chrome/browser/ui/browser_window/internal/jni/BrowserWindowInterfaceIteratorAndroid_jni.h"
+@@ -31,7 +33,14 @@ GetBrowserWindowInterfacesOrderedByActiv
+       Java_BrowserWindowInterfaceIteratorAndroid_getBrowserWindowInterfacesOrderedByActivation(
+           AttachCurrentThread());
+ 
+-  return CastBrowserWindowPtrValues(browser_window_ptr_values);
++  // tennessine: the screen of a Firefox add-on's options (FirefoxOptionsScreen)
++  // is never the current window: the user's window behind it stays that.
++  std::vector<BrowserWindowInterface*> windows =
++      CastBrowserWindowPtrValues(browser_window_ptr_values);
++  std::ranges::stable_partition(windows, [](BrowserWindowInterface* window) {
++    return window->GetType() != BrowserWindowInterface::TYPE_APP_POPUP;
++  });
++  return windows;
+ }
+ }  // namespace
+ 
