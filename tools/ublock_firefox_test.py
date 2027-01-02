@@ -52,7 +52,8 @@ from pathlib import Path
 
 from amo_user_agent_test import certificate
 from close_tabs_on_exit_test import saved as tab_saved
-from screenshots import ADB, DATA, DEVTOOLS_PORT, PACKAGE, UBLOCK, Devtools, adb, devtools, shell
+from screenshots import (ADB, DATA, DEVTOOLS_PORT, PACKAGE, UBLOCK, Devtools, adb, devtools,
+                         restore_profile, shell)
 from setup_test import COMMAND_LINE, SHARED_PREFS, fresh, start
 from ublock_test import check, entry, evaluate, stop
 from xpi_install_test import open_tab, targets, wait_for, wait_loaded
@@ -518,16 +519,6 @@ def incognito(failures, web, dns):
     first_page('a tab that starts the browser')
 
 
-def restore_profile():
-    """Puts the saved profile back. The backup, its only copy until then, goes last: each step
-    raises when it fails."""
-    shell(f'am force-stop {PACKAGE}; rm -f {COMMAND_LINE}')
-    shell(f'find {DATA} -mindepth 1 -delete')
-    shell(f'tar -C {DATA} -xpf {BACKUP}')
-    shell(f'chcon -R "$(stat -c %C {DATA})" {DATA}')
-    shell(f'rm -f {BACKUP}')
-
-
 def main():
     adb('root')
     adb('wait-for-device', timeout=30)
@@ -550,7 +541,8 @@ def main():
         prefetching(failures, web, dns)
         incognito(failures, web, dns)
     finally:
-        restore_profile()
+        shell(f'am force-stop {PACKAGE}; rm -f {COMMAND_LINE}')
+        restore_profile(BACKUP)
         for server in servers:
             subprocess.run([ADB, 'reverse', '--remove', f'tcp:{server.port}'], capture_output=True)
             server.shutdown()
