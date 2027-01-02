@@ -153,6 +153,7 @@ def run_page_action(ids):
                  15, 'the first tab to finish navigating')
         ask(ids['chrome'], f'await new Promise(done => chrome.pageAction.show({first}, done));')
         ask(manager, f'await browser.pageAction.show({first});')
+        assert ask(manager, f'return browser.pageAction.isShown({{tabId: {first}}});')
         wait_for(lambda: page_button('Show page details'), 10, 'the page action in the address bar')
 
         assert not page_button('Chrome page action'), 'a Chrome page action got an address bar button'
@@ -191,10 +192,12 @@ def run_page_action(ids):
         wait_for(lambda: page_button('Page details in blue'), 10, 'the popup to close')
         assert ask(manager, 'return clicks;') == [[first, True]], 'popup also fired onClicked'
 
+        ask(leaver, f'await browser.pageAction.show({first});')
+        wait_for(lambda: page_button('Show page details'), 10, 'the standalone page action')
+        assert page_button('Page details in blue'), 'the second button replaced the first'
         ask(manager, f'await browser.pageAction.hide({first});')
         assert 'Page details in blue' not in screen(), 'pageAction.hide left the button visible'
-        ask(leaver, f'await browser.pageAction.show({first});')
-        x, y = wait_for(lambda: page_button('Show page details'), 10, 'the standalone page action')
+        x, y = wait_for(lambda: page_button('Show page details'), 10, 'the remaining page action')
         shell(f'input tap {x} {y}')
         wait_for(lambda: ask(leaver, 'return clicks.length;'), 10, 'standalone pageAction.onClicked')
         assert ask(leaver, 'return clicks;') == [[first, True]]
