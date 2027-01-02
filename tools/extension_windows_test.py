@@ -30,7 +30,7 @@ from pathlib import Path
 from close_tabs_on_exit_test import task_id
 from extensions_test import (COMMAND_LINE, EXTENSIONS, backgrounds, developer_mode, extension_key,
                              extensions_page, pid, restart, start, write_extension)
-from screenshots import PACKAGE, Devtools, adb, shell, tap
+from screenshots import PACKAGE, Devtools, adb, devtools, shell, tap
 from xpi_install_test import open_incognito_tab, tap_text, targets, wait_for
 
 NAME = 'Opener'  # before the others' in the extensions menu, which shows two in a split screen
@@ -183,6 +183,10 @@ def run_still_opening(addon_id, _):
     close(addon_id, second[0])
 
 
+def pages():
+    return {target['id'] for target in targets() if target['type'] == 'page'}
+
+
 def run_outside_incognito(addon_id, extension_id):
     """The add-ons ask for windows while an incognito one is in front."""
     def asks():
@@ -196,11 +200,14 @@ def run_outside_incognito(addon_id, extension_id):
     asks()
     assert len(chrome_ask(extension_id, 'windows.getAll', {})) == len(windows), 'it sees the window'
     close(addon_id, window_id)
+    before = pages()
     open_incognito_tab('about:blank')
     asks()
-    ask(addon_id, """
-        const tabs = await browser.tabs.query({});
-        await browser.tabs.remove(tabs.filter(tab => tab.incognito).map(tab => tab.id));""")
+    # The add-ons don't see this tab.
+    browser = devtools()
+    for page in pages() - before:
+        browser.call('Target.closeTarget', targetId=page)
+    browser.close()
 
 
 def run_too_many(addon_id, extension_id):
@@ -253,6 +260,7 @@ def run_back_from_recents(addon_id, _):
     assert re.search(rf'topResumedActivity=.*{re.escape(PACKAGE)}.* t{task}\b',
                      shell('dumpsys activity activities')), 'the window did not come back'
     shell(f'am stack remove {task}')
+    start()  # the browser's own window, which Android ended too
 
 
 STEPS = {
