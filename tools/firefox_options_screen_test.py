@@ -3,9 +3,11 @@
 device, with the browser installed there.
 
 As in Firefox for Android, an options page without open_in_tab opens in a screen of its own, from
-runtime.openOptionsPage() and from the settings button in chrome://extensions. Back, window.close()
-and turning the add-on off close it, and the user's page behind it is as it was. To the add-on the
-page is a tab that isn't active. The screen keeps what was typed when the device turns, resizes for
+runtime.openOptionsPage() and from the settings button in chrome://extensions. Back, the toolbar's
+arrow, window.close() and turning the add-on off or removing it close it, and the user's page behind
+it, private ones too, is as it was. Only the add-on's own pages show under its name: a website, an
+empty document and another extension's page don't. To the add-on the page is a tab that
+isn't active. The screen keeps what was typed when the device turns, resizes for
 the keyboard, opens the file picker and follows links. Two controls open their options in a tab, as
 before: a Firefox add-on with open_in_tab, and a Chrome extension with the first one's code, which
 has no Gecko ID, as one from a .crx has none. With APK, the test first installs that build over the
@@ -14,6 +16,7 @@ installed one (an x86_64 build for the emulator: ./tennessine.py build x64).
 Usage: tools/firefox_options_screen_test.py [APK]
 """
 import argparse
+import html
 import json
 import re
 import sys
@@ -23,8 +26,8 @@ from pathlib import Path
 
 from extensions_test import (COMMAND_LINE, EXTENSIONS, developer_mode, evaluate, extension_key,
                              restart, write_extension)
-from screenshots import PACKAGE, Devtools, adb, devtools, shell
-from xpi_install_test import serve, shows_text, targets, wait_for
+from screenshots import PACKAGE, Devtools, adb, devtools, shell, tap
+from xpi_install_test import open_incognito_tab, screen, serve, targets, wait_for
 
 SCREEN = 'Options screen'
 IN_TAB = 'Options in a tab'
@@ -43,6 +46,7 @@ window.port.onMessage.addListener(message => { window.portMessage = message; });
 BACKGROUND_SCRIPT = '''
 window.activated = [];
 chrome.tabs.onActivated.addListener(({tabId}) => activated.push(tabId));
+chrome.tabs.onHighlighted.addListener(({tabIds}) => activated.push(...tabIds));
 chrome.runtime.onMessage.addListener((message, sender, answer) => {
   window.sender = sender;
   answer("hello");
@@ -97,6 +101,14 @@ def screen_shown():
     return 'CustomTabActivity' in front()
 
 
+def toolbar(name):
+    """The text of the toolbar's title_bar or url_bar; None if it doesn't show."""
+    for node in re.findall(r'<node [^>]*>', screen()):
+        if f'resource-id="{PACKAGE}:id/{name}"' in node:
+            return html.unescape(re.search(r' text="([^"]*)"', node)[1])
+    return None
+
+
 def back():
     shell('input keyevent KEYCODE_BACK')
 
@@ -149,15 +161,91 @@ class Test:
         run(self.addon, 'options.html',
             'while (!window.portMessage) await new Promise(done => setTimeout(done, 100));')
 
+    def wait_options_toolbar(self):
+        wait_for(lambda: toolbar('title_bar') == SCREEN and not toolbar('url_bar'), 20,
+                 "the add-on's name without an address")
+
     def run_from_the_api(self):
-        self.open_screen()
-        wait_for(lambda: shows_text(SCREEN), 20, "the add-on's name as the title")
-        assert not shows_text(self.addon), 'the screen shows an address'
-        # A second call opens nothing more.
-        run(self.addon, BACKGROUND, 'await browser.runtime.openOptionsPage();')
+        self.open_user_page()
+        # The second call comes while the screen opens, and the third once it is open.
+        opens = 'await browser.runtime.openOptionsPage();'
+        run(self.addon, BACKGROUND, opens * 2)
+        self.wait_screen()
+        self.wait_options_toolbar()
+        run(self.addon, BACKGROUND, opens)
         time.sleep(3)
         assert len(pages(self.addon, 'options.html')) == 1, pages(self.addon, 'options.html')
+        assert 'content-desc="Back"' in screen(), 'no button named Back'
+        assert tap(resource_id='close_button'), 'no back button'
+        self.check_back_on_user_page()
+        # After a link to another page, a call shows the options again.
+        self.open_screen()
+        run(self.addon, 'options.html', 'setTimeout(() => { location.href = "more.html"; });')
+        wait_for(lambda: pages(self.addon, 'more.html'), 20, 'the other page')
+        run(self.addon, BACKGROUND, opens)
+        wait_for(lambda: not pages(self.addon, 'more.html'), 20, 'the other page to close')
+        self.wait_screen()
         back()
+        self.check_back_on_user_page()
+
+    def run_foreign_pages(self):
+        """Pages that aren't the add-on's own don't show under its name."""
+        def check(what, address):
+            wait_for(lambda: address in (toolbar('url_bar') or ''), 20, f'the address of {what}')
+            assert toolbar('title_bar') != SCREEN, f"{what} shows under the add-on's name"
+
+        self.open_screen()
+        site = f'{self.url.split("#")[0]}?in-the-screen'
+        run(self.addon, 'options.html', f'setTimeout(() => {{ location.href = "{site}"; }});')
+        website = wait_for(lambda: next((t for t in targets() if t['url'] == site), None), 20,
+                           'the website')
+        check('a website', '127.0.0.1')
+        session = Devtools(website['webSocketDebuggerUrl'])
+        session.call('Runtime.evaluate', userGesture=True, expression=f"""
+            const empty = window.open("");
+            empty.document.write("<title>{SCREEN}</title>An empty document");""")
+        session.close()
+        # DevTools lists it by its title, which is the add-on's name.
+        wait_for(lambda: any(t['title'] == SCREEN for t in targets()), 20, 'the empty document')
+        time.sleep(3)
+        assert toolbar('title_bar') != SCREEN, "an empty document shows under the add-on's name"
+        back()
+        check('a website after the empty document', '127.0.0.1')
+        back()
+        self.wait_options_toolbar()
+
+        other = self.ids[CHROME]
+        run(other, BACKGROUND, """
+            const [tab] = await new Promise(done =>
+                chrome.tabs.query({windowType: "popup"}, done));
+            await new Promise(done => chrome.tabs.update(
+                tab.id, {url: chrome.runtime.getURL("more.html")}, done));""")
+        wait_for(lambda: pages(other, 'more.html'), 20, "the other extension's page")
+        check("another extension's page", other[:10])
+
+    def run_over_a_private_page(self):
+        self.open_user_page()
+        private = f'{self.url.split("#")[0]}?private'
+        open_incognito_tab(private)
+        page = wait_for(lambda: next((t for t in targets() if t['url'] == private), None), 30,
+                        'the private page')
+        try:
+            run(self.addon, BACKGROUND, 'await browser.runtime.openOptionsPage();')
+            self.wait_screen()
+            assert run(self.addon, 'options.html',
+                       'return browser.extension.inIncognitoContext;') is False
+            back()
+            wait_for(lambda: not screen_shown(), 20, 'the screen to close')
+            found = evaluate(page, 'document.visibilityState')
+            assert found == 'visible', f'the private page: {found}'
+        finally:
+            browser = devtools()
+            browser.call('Target.closeTarget', targetId=page['id'])
+            browser.close()
+
+    def run_remove_the_add_on(self):
+        self.open_screen()
+        run(self.addon, BACKGROUND, 'setTimeout(() => browser.management.uninstallSelf(), 100);')
         self.check_back_on_user_page()
 
     def run_from_the_settings_button(self):
@@ -200,6 +288,14 @@ class Test:
         assert page[0] in found.pop('all'), 'tabs.query({}) leaves the options page out'
         assert found == {'sender': page[0], 'active': [self.tab], 'current': [self.tab],
                          'views': ['/options.html'], 'activated': []}, (found, page, self.tab)
+        # As in Firefox, currentWindow is the page's own window in its query, and a call without a
+        # tab ID is for the user's tab.
+        found = run(self.addon, 'options.html', """
+            const ids = async query => (await browser.tabs.query(query)).map(tab => tab.id);
+            return [await ids({currentWindow: true}),
+                    await ids({active: true, currentWindow: true}), await ids({active: true}),
+                    (await browser.tabs.update({muted: false})).id];""")
+        assert found == [[page[0]], [], [self.tab], self.tab], (found, page, self.tab)
         run(self.addon, 'options.html', 'setTimeout(() => window.close());')
         self.check_back_on_user_page()
 
@@ -211,13 +307,19 @@ class Test:
         back()
         wait_for(lambda: not pages(self.addon, 'more.html'), 20, "the link's page to close")
         assert screen_shown() and pages(self.addon, 'options.html'), 'back left the screen'
-        # The user sees a tab that the page opens.
-        run(self.addon, 'options.html', 'browser.tabs.create({url: "more.html"});')
-        wait_for(lambda: not screen_shown(), 20, 'the screen to close')
-        active = run(self.addon, BACKGROUND, """
-            const [tab] = await browser.tabs.query({active: true});
-            return tab.url;""")
-        assert active.endswith('/more.html'), active
+        # The user sees a tab that the page opens, one from a link in it, or the background.
+        link = 'document.querySelector("a").click();'
+        for page, before in (('options.html', ''), ('more.html', link), (BACKGROUND, '')):
+            self.open_screen()
+            run(self.addon, 'options.html', before)
+            new_tab = f'more.html?{time.monotonic_ns()}'
+            run(self.addon, page, f'setTimeout(() => browser.tabs.create({{url: "{new_tab}"}}));')
+            wait_for(lambda: not screen_shown(), 20, f'the screen to close for {page}')
+            wait_for(lambda: not pages(self.addon, 'options.html'), 20, 'the options to close')
+            active = run(self.addon, BACKGROUND, """
+                const [tab] = await browser.tabs.query({active: true});
+                return tab.url || tab.pendingUrl;""")
+            assert active.endswith(new_tab), f'from {page}: {active}'
 
     def run_keyboard_picker_and_rotation(self):
         self.open_screen()
@@ -234,8 +336,11 @@ class Test:
                  > height * 0.9, 20, 'the keyboard to close')
         tap_page(0.75)
         wait_for(lambda: PACKAGE not in front(), 20, 'the file picker')
-        # A permission prompt may come before it.
-        wait_for(lambda: screen_shown() or back(), 20, 'the screen after the file picker')
+        back()
+        time.sleep(3)
+        if PACKAGE not in front():  # a permission prompt came before the picker
+            back()
+        wait_for(screen_shown, 20, 'the screen after the file picker')
         shell('settings put system user_rotation 1')
         try:
             wait_for(lambda: run(self.addon, 'options.html', 'return innerWidth > innerHeight;'),
@@ -300,9 +405,13 @@ def main():
                                 test.run_from_the_settings_button),
                                ('the page to the add-on', test.run_to_the_add_on),
                                ('links and new tabs', test.run_links_and_tabs),
+                               ("a website's and another extension's page",
+                                test.run_foreign_pages),
+                               ('over a private page', test.run_over_a_private_page),
                                ('keyboard, file picker and rotation',
                                 test.run_keyboard_picker_and_rotation),
-                               ('open_in_tab and a Chrome extension', test.run_controls)):
+                               ('open_in_tab and a Chrome extension', test.run_controls),
+                               ('the add-on removed', test.run_remove_the_add_on)):
                 try:
                     step()
                     print(f'pass: {name}', flush=True)
