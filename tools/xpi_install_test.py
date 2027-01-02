@@ -277,9 +277,9 @@ def tap_text(pattern):
 
 def shows_text(text):
     """Whether a view on screen has TEXT in its text."""
-    # The dump escapes quotes: ' is &apos;.
+    # The dump escapes quotes: ' is &apos;. A text with " in it is in single quotes.
     return any(text in html.unescape(found)
-               for found in re.findall(r' text="([^"]*)"', screen()))
+               for found in re.findall(r""" text=("[^"]*"|'[^']*')""", screen()))
 
 
 def close_installed_dialog():
