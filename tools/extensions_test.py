@@ -44,7 +44,7 @@ import time
 from pathlib import Path
 
 from screenshots import PACKAGE, Devtools, adb, devtools, shell, tap
-from xpi_install_test import shows_text, tap_text, targets, wait_for
+from xpi_install_test import open_incognito_tab, shows_text, tap_text, targets, wait_for
 
 HOST = 'example.org'
 # In the addresses that the browser keeps in its cache: a tab restored without
@@ -420,24 +420,6 @@ def incognito_pages():
     return [t for t in targets() if t['type'] == 'page' and t['url'].startswith(f'https://{HOST}/incognito')]
 
 
-def open_incognito_tab(number):
-    """Opens an incognito tab from the app menu, then a page in it."""
-    def tap_menu_item():
-        # The menu also closes by itself when the GPU process restarts, as the emulator's does
-        # now and then: then it opens again.
-        if tap_text('New Incognito tab'):
-            return True
-        tap(resource_id='menu_button')
-        return False
-
-    wait_for(tap_menu_item, 30, 'New Incognito tab')
-    wait_for(lambda: tap(resource_id='url_bar'), 30, 'the address bar')
-    time.sleep(1)
-    shell(f"input text 'https://{HOST}/incognito{number}'")
-    shell('input keyevent KEYCODE_ENTER')
-    wait_for(incognito_pages, 30, 'the incognito page')
-
-
 def close_tabs_beside(background):
     """Closes every tab in the browser context of BACKGROUND, an incognito
     background page, so that the incognito profile goes, whatever page a tab
@@ -454,7 +436,8 @@ def close_tabs_beside(background):
 def run_incognito(split_id):
     browser_pid = pid()
     for number in range(1, INCOGNITO_ROUNDS + 1):
-        open_incognito_tab(number)
+        open_incognito_tab(f'https://{HOST}/incognito{number}')
+        wait_for(incognito_pages, 30, 'the incognito page')
         pages = wait_for(lambda: len(backgrounds(split_id)) == 2 and backgrounds(split_id), 30,
                          f'its incognito background page in round {number}')
         contexts = {page['id']: evaluate(page, 'window.incognito') for page in pages}

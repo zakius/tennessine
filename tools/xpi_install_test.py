@@ -13,9 +13,11 @@ to a free name; each later one over the file of the run before, where
 Android asks whether to overwrite it. Each checks that its download took a
 new name. Then a .xpi whose manifest has no name, which can't install: the
 test finds the message that says why (zakius/dubna#206), and so for a .xpi
-without a Gecko ID. Then an unsigned .xpi, which installs once the test
-accepts the prompt, whose warning says that Mozilla hasn't checked it
-(zakius/dubna#233); the test uninstalls it. Each .xpi but the unsigned one
+without a Gecko ID. Then the first .xpi in an incognito tab, where it
+installs for the normal profile and its file goes (zakius/dubna#558). Then
+an unsigned .xpi, which installs once the test accepts the prompt, whose
+warning says that Mozilla hasn't checked it (zakius/dubna#233); the test
+uninstalls it. Each .xpi but the unsigned one
 and the one without a Gecko ID is signed as AMO signs one (zakius/dubna#219),
 by a test root that the browser trusts with
 --firefox-add-ons-signature-root in its command line, which a userdebug
@@ -47,7 +49,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from screenshots import DATA, DEVTOOLS_PORT, PACKAGE, Devtools, adb, devtools, shell
+from screenshots import DATA, DEVTOOLS_PORT, PACKAGE, Devtools, adb, devtools, shell, tap
 
 GECKO_ID = 'xpi-install-test@tennessine.test'
 NAME = 'XPI install test'
@@ -288,12 +290,34 @@ def downloaded():
             if name.startswith('test') and name.endswith('.xpi')}
 
 
-def tap_link(url):
-    """Opens the page at URL in a new tab and taps its link, which fills the page."""
+def open_tab(url):
+    shell(f"am start -a android.intent.action.VIEW -d '{url}' {PACKAGE}")
+
+
+def open_incognito_tab(url):
+    """Opens an incognito tab from the app menu, then URL in it."""
+    def tap_menu_item():
+        # The menu also closes by itself when the GPU process restarts, as the emulator's does
+        # now and then: then it opens again.
+        if tap_text('New Incognito tab'):
+            return True
+        tap(resource_id='menu_button')
+        return False
+
+    wait_for(tap_menu_item, 30, 'New Incognito tab')
+    wait_for(lambda: tap(resource_id='url_bar'), 30, 'the address bar')
+    time.sleep(1)
+    shell(f"input text '{url}'")
+    shell('input keyevent KEYCODE_ENTER')
+
+
+def tap_link(url, open_page=open_tab):
+    """Opens the page at URL in a new tab, with OPEN_PAGE, and taps its link, which fills the
+    page. Returns the tab."""
     # An earlier tab, or one restored from the last run, may have the URL. The server doesn't
     # get the fragment.
     url = f'{url}#{time.monotonic_ns()}'
-    shell(f"am start -a android.intent.action.VIEW -d '{url}' {PACKAGE}")
+    open_page(url)
     target = wait_for(lambda: next((t for t in targets()
                                     if t['type'] == 'page' and t['url'] == url), None),
                       30, 'the test page')
@@ -304,6 +328,7 @@ def tap_link(url):
     # The link fills the page, so the middle of the screen is on it.
     width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm size')).groups())
     shell(f'input tap {width // 2} {height // 2}')
+    return target
 
 
 def write_page(folder, link):
@@ -417,6 +442,28 @@ def run_once(port, addon_id, again):
     uninstall(addon_id)
 
 
+def run_incognito(url, addon_id):
+    """A .xpi tapped in an incognito tab installs for the normal profile, without access to
+    incognito tabs, and its file goes (zakius/dubna#558)."""
+    uninstall(addon_id)
+    before = downloaded()
+    tab = tap_link(url, open_incognito_tab)
+    wait_for(lambda: tap_text(r'Add extension'), 30, 'the install prompt')
+    target = wait_for(lambda: background(addon_id), 30, 'the add-on to start')
+    session = Devtools(target['webSocketDebuggerUrl'])
+    allowed = session.call('Runtime.evaluate', awaitPromise=True, returnByValue=True, expression="""
+        browser.extension.isAllowedIncognitoAccess().then(
+            allowed => [allowed, browser.extension.inIncognitoContext])""")
+    session.close()
+    assert allowed['result'].get('value') == [False, False], allowed
+    wait_for(lambda: downloaded() == before, 10, 'the .xpi to go')
+    close_installed_dialog()
+    browser = devtools()
+    browser.call('Target.closeTarget', targetId=tab['id'])
+    browser.close()
+    uninstall(addon_id)
+
+
 def run_unsigned(url, addon_id):
     """An unsigned .xpi installs once the prompt, with its warning, is
     accepted."""
@@ -512,6 +559,12 @@ def main():
                     failures += 1
                     print(f'{name} .xpi FAIL: {error}')
             try:
+                run_incognito(f'http://localhost:{port}/test.html', addon_id)
+                print('incognito .xpi pass')
+            except AssertionError as error:
+                failures += 1
+                print(f'incognito .xpi FAIL: {error}')
+            try:
                 run_unsigned(f'http://localhost:{port}/unsigned.html',
                              extension_id(UNSIGNED_GECKO_ID))
                 print('unsigned .xpi pass')
@@ -528,7 +581,7 @@ def main():
             sink.shutdown()
             sink.server_close()
         assert not connections, f'Connections to the callback host: {connections}'
-    print(f'{args.repeat + 3 - failures} of {args.repeat + 3} passed')
+    print(f'{args.repeat + 4 - failures} of {args.repeat + 4} passed')
     sys.exit(1 if failures else 0)
 
 
