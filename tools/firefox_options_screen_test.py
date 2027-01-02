@@ -159,7 +159,11 @@ class Test:
             const tab = await browser.tabs.create({{url: {json.dumps(self.url)}}});
             while ((await browser.tabs.get(tab.id)).status !== "complete")
               await new Promise(done => setTimeout(done, 100));
-            window.activated.length = 0;
+            // Android sends the new tab's onActivated several times, the last ones late.
+            do {{
+              window.activated.length = 0;
+              await new Promise(done => setTimeout(done, 1000));
+            }} while (window.activated.length);
             return tab.id;""")
         evaluate(self.user_page(), 'window.marked = true')
 
