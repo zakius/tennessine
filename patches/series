@@ -244,6 +244,8 @@ patches/tennessine/extensions-unpacked-storage-startup.patch
 patches/tennessine/extensions-phone-toolbar-width.patch
 # Firefox add-ons' per-tab buttons inside the address bar.
 patches/tennessine/firefox-page-action.patch
+# Windows that extensions open on a phone: incognito ones, and ones that Android brings back.
+patches/tennessine/incognito-window-phone.patch
 # An extension's only item in a page's long-press menu, and a menu whose frame is gone.
 patches/tennessine/extensions-context-menu-click.patch
 patches/tennessine/extensions-context-menu-frame.patch

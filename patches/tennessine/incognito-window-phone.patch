@@ -1,0 +1,306 @@
+# Windows that an extension opens (windows.create()), on a phone. Chromium gives extensions windows
+# only where incognito has windows of its own, and a phone's windows hold normal and incognito tabs.
+# So an incognito one opened a normal tab, and closing it crashed the browser: its native window
+# was tied to the normal tab model. Now it starts with the incognito tab model. The incognito
+# profile stays while such a window is still opening, and a window that Android brings back after
+# the browser process died opens, where the ID in its Intent crashed the browser. windows.create()
+# fails when its window can't open, for example when there are too many, where it never answered,
+# and its window doesn't get the ID of one that is still closing, which could end it.
+# Our own code, written for tennessine.
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -369,6 +369,8 @@
+ import org.chromium.chrome.browser.ui.browser_window.BrowserWindowType;
+ import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTask;
+ import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeatureKey;
++import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskTracker;
++import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskTrackerFactory;
+ import org.chromium.chrome.browser.ui.default_browser_promo.DefaultBrowserPromoUtils;
+ import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeUtils;
+ import org.chromium.chrome.browser.ui.edge_to_edge.TransitiveTopInsetProvider;
+@@ -775,6 +777,12 @@
+     private @Nullable XrSceneCoreSessionInitializer mXrSceneCoreSessionInitializer;
+     private @SupportedProfileType int mSupportedProfileType = SupportedProfileType.UNSET;
+ 
++    /**
++     * tennessine: whether native code, such as an extension's windows.create(), opened this window
++     * for incognito. On a phone the window can hold normal tabs too.
++     */
++    private boolean mIsNewIncognitoWindow;
++
+     private @Nullable TipsPromoCoordinator mTipsPromoCoordinator;
+     private @MonotonicNonNull RecentlyClosedEntriesManager mRecentlyClosedEntriesManager;
+     private @Nullable FindsManager mFindsManager;
+@@ -2777,7 +2785,9 @@
+ 
+             if (getSavedInstanceState() == null
+                     && mTabModelOrchestrator.getRestoredTabCount() == 0) {
+-                boolean incognito = mSupportedProfileType == SupportedProfileType.OFF_THE_RECORD;
++                boolean incognito =
++                        mSupportedProfileType == SupportedProfileType.OFF_THE_RECORD
++                                || mIsNewIncognitoWindow;
+                 List<String> startupUrls = TabbedStartupCoordinator.resolveStartupUrls(incognito);
+                 if (!startupUrls.isEmpty()) {
+                     LoadUrlParams loadUrlParams = new LoadUrlParams(startupUrls.get(0));
+@@ -2994,7 +3004,9 @@
+     private void createInitialTab() {
+         Log.i(TAG, "#createInitialTab executed.");
+         mPendingInitialTabCreation = false;
+-        boolean incognito = mSupportedProfileType == SupportedProfileType.OFF_THE_RECORD;
++        boolean incognito =
++                mSupportedProfileType == SupportedProfileType.OFF_THE_RECORD
++                        || mIsNewIncognitoWindow;
+ 
+         String url = null;
+         GURL homepageGurl = HomepageManager.getInstance().getHomepageGurlForZeroTabs(incognito);
+@@ -4094,8 +4106,19 @@
+                 shouldPersistAcrossReboots()
+                         && persistentState != null
+                         && persistentState.getBoolean(IS_INCOGNITO_SELECTED, false);
++        // tennessine: the browser window that native code made for this Activity belongs to one
++        // profile, and takes the tab model selected here.
++        mIsNewIncognitoWindow =
++                ChromeAndroidTaskTrackerFactory.getInstance()
++                        .isPendingWindowIncognito(
++                                IntentUtils.safeGetIntExtra(
++                                        getIntent(),
++                                        ChromeAndroidTaskTracker
++                                                .EXTRA_PENDING_BROWSER_WINDOW_TASK_ID,
++                                        /* defaultValue= */ -1));
+         boolean startIncognito =
+-                (mSupportedProfileType == SupportedProfileType.OFF_THE_RECORD)
++                mIsNewIncognitoWindow
++                        || (mSupportedProfileType == SupportedProfileType.OFF_THE_RECORD)
+                         || (mSupportedProfileType == SupportedProfileType.MIXED
+                                 && (isIncognitoSelectedInSavedState
+                                         || isIncognitoSelectedInPersistentState));
+--- a/chrome/android/java/src/org/chromium/chrome/browser/init/AsyncInitializationActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/init/AsyncInitializationActivity.java
+@@ -22,6 +22,7 @@
+ import androidx.annotation.VisibleForTesting;
+ 
+ import org.chromium.base.AconfigFlaggedApiDelegate;
++import org.chromium.base.IntentUtils;
+ import org.chromium.base.Log;
+ import org.chromium.base.ResettersForTesting;
+ import org.chromium.base.SysUtils;
+@@ -55,6 +56,8 @@
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.profiles.ProfileProvider;
+ import org.chromium.chrome.browser.tabmodel.SupportedProfileType;
++import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskTracker;
++import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskTrackerFactory;
+ import org.chromium.chrome.browser.util.BrowserUiUtils;
+ import org.chromium.components.browser_ui.share.ShareHelper;
+ import org.chromium.components.browser_ui.util.FirstDrawDetector;
+@@ -167,6 +170,17 @@
+             mWindowAndroid = null;
+         }
+ 
++        // tennessine: an extension's windows.create() still waits for this window when it finished
++        // before it opened, for example because there are too many windows.
++        if (isFinishing()) {
++            ChromeAndroidTaskTrackerFactory.getInstance()
++                    .cancelPendingWindow(
++                            IntentUtils.safeGetIntExtra(
++                                    getIntent(),
++                                    ChromeAndroidTaskTracker.EXTRA_PENDING_BROWSER_WINDOW_TASK_ID,
++                                    /* defaultValue= */ -1));
++        }
++
+         // Finally, destroy the activity. This must be after destroying ActivityWindowAndroid
+         // because it has a reference to the Activity.
+         super.onDestroy();
+--- a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiInstanceManagerApi31.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiInstanceManagerApi31.java
+@@ -430,7 +430,12 @@
+             // activity in this scenario.
+             if (MultiWindowUtils.isWithinInstanceLimit(appTaskIds)) {
+                 for (int i = 0; i < TabWindowManager.MAX_SELECTORS_1000; ++i) {
+-                    if (!ChromeMultiInstancePersistentStore.hasInstance(i)) {
++                    // tennessine: a window that is closing keeps its tab models for a moment after
++                    // its instance is gone. A new window with its ID can find no place for its own
++                    // tab models, and finishes.
++                    if (!ChromeMultiInstancePersistentStore.hasInstance(i)
++                            && TabWindowManagerSingleton.getInstance().getTabModelSelectorById(i)
++                                    == null) {
+                         logNewInstanceId(i, appTaskInfos);
+                         TabbedStartupWindowPolicyDelegate.getInstance()
+                                 .claimStartupPolicy(isIncognitoIntent, StartupMode.NEW_WINDOW);
+--- a/chrome/browser/ui/browser_window/internal/android/java/src/org/chromium/chrome/browser/ui/browser_window/ChromeAndroidTaskImpl.java
++++ b/chrome/browser/ui/browser_window/internal/android/java/src/org/chromium/chrome/browser/ui/browser_window/ChromeAndroidTaskImpl.java
+@@ -41,6 +41,8 @@
+ import org.chromium.chrome.browser.lifecycle.TopResumedActivityChangedWithNativeObserver;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.profiles.ProfileManager;
++import org.chromium.chrome.browser.tabmodel.IncognitoTabHost;
++import org.chromium.chrome.browser.tabmodel.IncognitoTabHostRegistry;
+ import org.chromium.chrome.browser.tabmodel.IncognitoTabModel;
+ import org.chromium.chrome.browser.tabmodel.IncognitoTabModelObserver;
+ import org.chromium.chrome.browser.tabmodel.SupportedProfileType;
+@@ -400,6 +402,29 @@
+                 }
+             };
+ 
++    /**
++     * tennessine: keeps the incognito profile while an incognito window is pending. Its Activity,
++     * whose tabs or tab model keep the profile from then on, doesn't exist yet, and closing the
++     * last incognito tab elsewhere or resuming another window would destroy the profile.
++     */
++    private static final class PendingIncognitoWindow implements IncognitoTabHost {
++        @Override
++        public boolean hasIncognitoTabs() {
++            return false;
++        }
++
++        @Override
++        public void closeAllIncognitoTabs() {}
++
++        @Override
++        public void closeAllIncognitoTabsOnInit() {}
++
++        @Override
++        public boolean isActiveModel() {
++            return true;
++        }
++    }
++
+     private static final class IncognitoTabModelObserverImpl implements IncognitoTabModelObserver {
+         private final ChromeAndroidTaskImpl mChromeAndroidTaskImpl;
+         private final InternalActivityScopedObjects mInternalActivityScopedObjects;
+@@ -481,6 +506,7 @@
+     private @Nullable Integer mId;
+     private long mLastActivatedTimeMillis;
+     private @Nullable PendingTaskInfo mPendingTaskInfo;
++    private @Nullable PendingIncognitoWindow mPendingIncognitoWindow;
+     private @State int mState;
+ 
+     /**
+@@ -615,12 +641,27 @@
+                         mInitialProfile,
+                         pendingTaskInfo.mCreateParams.getWindowType(),
+                         /* activityWindowAndroid= */ null);
++        if (isInitialProfileIncognito()) {
++            mPendingIncognitoWindow = new PendingIncognitoWindow();
++            IncognitoTabHostRegistry.getInstance().register(mPendingIncognitoWindow);
++        }
+ 
+         ProfileManager.addObserver(mProfileObserver);
+ 
+         mState = State.PENDING_CREATE;
+     }
+ 
++    boolean isInitialProfileIncognito() {
++        return mInitialProfile.isIncognitoBranded();
++    }
++
++    private void releasePendingIncognitoWindow() {
++        if (mPendingIncognitoWindow != null) {
++            IncognitoTabHostRegistry.getInstance().unregister(mPendingIncognitoWindow);
++            mPendingIncognitoWindow = null;
++        }
++    }
++
+     @Override
+     public @Nullable Integer getId() {
+         ThreadUtils.assertOnUiThread();
+@@ -704,6 +745,7 @@
+             taskCreationCallbackForNative.onResult(browserWindow.getOrCreateLegacyNativePtr());
+         }
+         mPendingTaskInfo = null;
++        releasePendingIncognitoWindow();
+     }
+ 
+     @Override
+@@ -883,6 +925,7 @@
+             mPendingTaskInfo.destroy();
+             mPendingTaskInfo = null;
+         }
++        releasePendingIncognitoWindow();
+ 
+         removeAllFeatures();
+         ProfileManager.removeObserver(mProfileObserver);
+--- a/chrome/browser/ui/browser_window/internal/android/java/src/org/chromium/chrome/browser/ui/browser_window/ChromeAndroidTaskTrackerImpl.java
++++ b/chrome/browser/ui/browser_window/internal/android/java/src/org/chromium/chrome/browser/ui/browser_window/ChromeAndroidTaskTrackerImpl.java
+@@ -95,9 +95,11 @@
+             return existingTask;
+         }
+ 
+-        if (pendingId != null) {
+-            ChromeAndroidTaskImpl pendingTask = mPendingTasks.remove(pendingId);
+-            assert pendingTask != null : "Invalid pendingId provided.";
++        // tennessine: when Android brings back a window after the browser process died, its Intent
++        // still has the ID of the pending Task that went with the process.
++        ChromeAndroidTaskImpl pendingTask =
++                pendingId == null ? null : mPendingTasks.remove(pendingId);
++        if (pendingTask != null) {
+             pendingTask.addActivityScopedObjects(activityScopedObjects);
+             mTasks.put(taskId, pendingTask);
+             for (var observer : mObservers) {
+@@ -114,6 +116,20 @@
+         return newTask;
+     }
+ 
++    @Override
++    public boolean isPendingWindowIncognito(int pendingId) {
++        ThreadUtils.assertOnUiThread();
++        ChromeAndroidTaskImpl pendingTask = mPendingTasks.get(pendingId);
++        return pendingTask != null && pendingTask.isInitialProfileIncognito();
++    }
++
++    @Override
++    public void cancelPendingWindow(int pendingId) {
++        ThreadUtils.assertOnUiThread();
++        ChromeAndroidTaskImpl pendingTask = mPendingTasks.remove(pendingId);
++        if (pendingTask != null) pendingTask.destroy();
++    }
++
+     /**
+      * Creates a pending {@link ChromeAndroidTask} that is not yet associated with an {@code
+      * Activity}.
+@@ -155,10 +171,7 @@
+         if (!sPausePendingTaskActivityCreationForTesting) {
+             if (!createBrowserWindow(pendingId, createParams, sourceActivity)) {
+                 mPendingTasks.remove(pendingId);
+-                if (callback != null) {
+-                    callback.onResult(0L);
+-                }
+-                pendingTask.destroy();
++                pendingTask.destroy(); // calls |callback|
+                 return null;
+             }
+         } else {
+--- a/chrome/browser/ui/browser_window/internal/android/java/src/org/chromium/chrome/browser/ui/browser_window/PendingTaskInfo.java
++++ b/chrome/browser/ui/browser_window/internal/android/java/src/org/chromium/chrome/browser/ui/browser_window/PendingTaskInfo.java
+@@ -54,7 +54,9 @@
+     void destroy() {
+         mCreateParams.destroyWebContents();
+         if (mTaskCreationCallbackForNative != null) {
+-            mTaskCreationCallbackForNative.destroy();
++            // tennessine: the native creator, such as an extension's windows.create(), waits for an
++            // answer.
++            mTaskCreationCallbackForNative.onResult(0L);
+         }
+     }
+ }
+--- a/chrome/browser/ui/browser_window/public/android/java/src/org/chromium/chrome/browser/ui/browser_window/ChromeAndroidTaskTracker.java
++++ b/chrome/browser/ui/browser_window/public/android/java/src/org/chromium/chrome/browser/ui/browser_window/ChromeAndroidTaskTracker.java
+@@ -57,6 +57,18 @@
+             @Nullable Integer pendingId);
+ 
+     /**
++     * tennessine: whether the pending {@link ChromeAndroidTask} with {@code pendingId} is an
++     * incognito window. False when there is none.
++     */
++    boolean isPendingWindowIncognito(int pendingId);
++
++    /**
++     * tennessine: gives up the pending {@link ChromeAndroidTask} with {@code pendingId}, if there
++     * is one, because its Activity finished without opening a window. Its native creator gets null.
++     */
++    void cancelPendingWindow(int pendingId);
++
++    /**
+      * Returns the {@link ChromeAndroidTask} with the given {@code taskId}.
+      *
+      * @param taskId Same as defined by {@link android.app.TaskInfo#taskId}.
