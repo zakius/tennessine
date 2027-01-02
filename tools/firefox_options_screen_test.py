@@ -4,15 +4,16 @@ device, with the browser installed there.
 
 As in Firefox for Android, an options page without open_in_tab opens in a screen of its own, from
 runtime.openOptionsPage() and from the settings button in chrome://extensions. Back, the toolbar's
-arrow, window.close() and turning the add-on off or removing it close it, and the user's page behind
-it, private ones too, is as it was. Only the add-on's own pages show under its name: a website, an
-empty document and another extension's page don't, also while one loads or Android restores it. To
-the add-on the page is a tab that isn't active. A Chrome extension has the screen's window as its
-current one, as it has any window in front. The screen keeps what was typed when the device turns, resizes for
-the keyboard, opens the file picker and follows links. Two controls open their options in a tab, as
-before: a Firefox add-on with open_in_tab, and a Chrome extension with the first one's code, which
-has no Gecko ID, as one from a .crx has none. With APK, the test first installs that build over the
-installed one (an x86_64 build for the emulator: ./tennessine.py build x64).
+arrow, window.close() and turning the add-on off or removing it close it, and the user's page
+behind it, private ones too, is as it was. Only the add-on's own pages show under its name: a
+website, an empty document and another extension's page don't, also while one loads or Android
+restores it. To the add-on the page is a tab that isn't active. A Chrome extension has the screen's
+window as its current one, as it has any window in front. The screen keeps what was typed when the
+device turns, resizes for the keyboard, opens the file picker and follows links. Two controls open
+their options in a tab, as before: a Firefox add-on with open_in_tab, and a Chrome extension with
+the first one's code, which has no Gecko ID, as one from a .crx has none. With APK, the test first
+installs that build over the installed one (an x86_64 build for the emulator: ./tennessine.py build
+x64).
 
 Usage: tools/firefox_options_screen_test.py [APK]
 """
