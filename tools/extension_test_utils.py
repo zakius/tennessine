@@ -60,9 +60,14 @@ TEST_API = r'''(() => {
   if (browser.test?.__fxtest) {
     return;
   }
+  // DevTools gives a page's earlier messages again to a session that attaches
+  // later, so each report has a name of its own.
+  const page = Math.random();
+  let reports = 0;
   const report = (kind, ...args) =>
-    console.log("__fxtest__" + JSON.stringify({token: "%TOKEN%", kind, args}, (key, value) =>
-      value instanceof Error ? {name: value.name, message: value.message} : value));
+    console.log("__fxtest__" + JSON.stringify(
+      {token: "%TOKEN%", id: `${page}-${reports++}`, kind, args}, (key, value) =>
+        value instanceof Error ? {name: value.name, message: value.message} : value));
 
   const errorMatches = (error, expectedError) => {
     if (typeof error !== "object" || error == null || typeof error.message !== "string") {
@@ -212,6 +217,7 @@ class Connection(Devtools):
         self.sessions = {}
         # What the add-ons reported, and the rest of the pages' consoles.
         self.reports = []
+        self.report_ids = set()
         self.log = []
         self.call('Target.setAutoAttach', autoAttach=True, waitForDebuggerOnStart=True,
                   flatten=True)
@@ -230,7 +236,10 @@ class Connection(Devtools):
         elif method == 'Runtime.consoleAPICalled':
             values = [arg.get('value', arg.get('description')) for arg in params['args']]
             if values and str(values[0]).startswith('__fxtest__'):
-                self.reports.append(json.loads(values[0].removeprefix('__fxtest__')))
+                report = json.loads(values[0].removeprefix('__fxtest__'))
+                if report['id'] not in self.report_ids:
+                    self.report_ids.add(report['id'])
+                    self.reports.append(report)
             else:
                 self.log.append(values)
         elif method == 'Runtime.exceptionThrown':
