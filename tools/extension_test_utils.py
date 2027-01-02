@@ -542,9 +542,11 @@ class FirefoxTest(unittest.TestCase):
                           f'MAP example.com:80 127.0.0.1:{port}',
                           f'MAP example.net:80 127.0.0.1:{port}',
                           f'MAP example.com:443 127.0.0.1:{tls_port}'])
-        # As Firefox's test profile, without HTTPS upgrades and the popup blocker.
+        # As Firefox's test profile, without HTTPS upgrades (balanced HTTPS-First
+        # Mode upgrades too) and the popup blocker.
         args = [f'--host-resolver-rules="{rules}"', f'--ignore-certificate-errors-spki-list={spki}',
-                '--disable-features=HttpsUpgrades', '--disable-popup-blocking',
+                '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable',
+                '--disable-popup-blocking',
                 '--load-extension=' + ','.join(slot.device_folder for slot in slots),
                 *cls.browser_args]
         (folder / 'command-line').write_text(f'_ {" ".join(args)}\n')
