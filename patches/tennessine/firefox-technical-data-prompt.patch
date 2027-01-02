@@ -1,0 +1,108 @@
+# The checkbox for a Firefox add-on's technical data in the install prompt, as on the desktop
+# (dubna's firefox_data_collection_ui.h). Chromium's prompt for Android is another one.
+# Our own code, written for tennessine.
+--- a/chrome/browser/ui/android/extensions/extension_install_dialog_view_android.cc
++++ b/chrome/browser/ui/android/extensions/extension_install_dialog_view_android.cc
+@@ -13,12 +13,14 @@
+ #include "base/android/scoped_java_ref.h"
+ #include "chrome/browser/extensions/extension_install_prompt.h"
+ #include "chrome/browser/extensions/extension_install_prompt_show_params.h"
++#include "chrome/browser/extensions/firefox_data_collection_ui.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "content/public/browser/page_navigator.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/browser/install_prompt_data.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_urls.h"
++#include "extensions/common/firefox_data_collection.h"
+ #include "third_party/jni_zero/default_conversions.h"
+ #include "third_party/jni_zero/jni_zero.h"
+ #include "ui/android/modal_dialog_manager_bridge.h"
+@@ -110,9 +112,15 @@
+       with_withheld_permissions
+           ? ExtensionInstallPrompt::Result::ACCEPTED_WITH_WITHHELD_PERMISSIONS
+           : ExtensionInstallPrompt::Result::ACCEPTED;
+-  std::move(done_callback_)
+-      .Run(ExtensionInstallPrompt::DoneCallbackPayload(result,
+-                                                       justification_text));
++  ExtensionInstallPrompt::DoneCallbackPayload payload(result,
++                                                      justification_text);
++  // tennessine: see BuildPropertyModel().
++  if (AsksForTechnicalData(*prompt_)) {
++    payload.firefox_technical_data =
++        Java_ExtensionInstallDialogBridge_isFirefoxTechnicalDataAllowed(
++            base::android::AttachCurrentThread(), java_object_);
++  }
++  std::move(done_callback_).Run(std::move(payload));
+ }
+ 
+ void ExtensionInstallDialogViewAndroid::OnDialogCanceled() {
+@@ -200,6 +208,13 @@
+         always_all_sites_text);
+   }
+ 
++  // tennessine: a Firefox add-on's technical data, on at first, as in Firefox
++  // (dubna's firefox_data_collection_ui.h).
++  if (AsksForTechnicalData(*prompt_)) {
++    Java_ExtensionInstallDialogBridge_withFirefoxTechnicalData(
++        env, java_object_, FirefoxDataCollectionLabel(kFirefoxTechnicalData));
++  }
++
+   if (prompt_->has_webstore_data()) {
+     std::u16string store_link_text =
+         l10n_util::GetStringUTF16(IDS_EXTENSION_PROMPT_STORE_LINK);
+--- a/chrome/browser/ui/android/extensions/java/res/layout/extension_install_dialog.xml
++++ b/chrome/browser/ui/android/extensions/java/res/layout/extension_install_dialog.xml
+@@ -129,6 +129,17 @@
+           android:textAppearance="@style/TextAppearance.TextMedium.Primary" />
+       </RadioGroup>
+     </LinearLayout>
++
++    <!-- tennessine: a Firefox add-on's technical data. -->
++    <CheckBox
++      android:id="@+id/firefox_technical_data"
++      android:layout_width="match_parent"
++      android:layout_height="wrap_content"
++      android:layout_marginHorizontal="@dimen/dialog_padding_sides"
++      android:layout_marginTop="@dimen/modal_dialog_control_vertical_padding_filled"
++      android:checked="true"
++      android:textAppearance="@style/TextAppearance.TextMedium.Primary"
++      android:visibility="gone" />
+   </LinearLayout>
+   <TextView
+     android:id="@+id/store_link"
+--- a/chrome/browser/ui/android/extensions/java/src/org/chromium/chrome/browser/ui/extensions/ExtensionInstallDialogBridge.java
++++ b/chrome/browser/ui/android/extensions/java/src/org/chromium/chrome/browser/ui/extensions/ExtensionInstallDialogBridge.java
+@@ -13,6 +13,7 @@
+ import android.text.Editable;
+ import android.view.LayoutInflater;
+ import android.view.View;
++import android.widget.CheckBox;
+ import android.widget.LinearLayout;
+ import android.widget.RadioButton;
+ import android.widget.RatingBar;
+@@ -280,6 +281,24 @@
+                 siteAccessContainer.findViewById(R.id.site_access_always_all_sites);
+         alwaysAllSitesRadioButton.setText(alwaysAllSitesText);
+         alwaysAllSitesRadioButton.setChecked(false);
++    }
++
++    /**
++     * tennessine: shows the checkbox for the technical data that a Firefox add-on may collect.
++     *
++     * @param label The checkbox's text.
++     */
++    @CalledByNative
++    public void withFirefoxTechnicalData(@JniType("std::u16string") final String label) {
++        CheckBox checkbox = getContentView().findViewById(R.id.firefox_technical_data);
++        checkbox.setText(label);
++        checkbox.setVisibility(View.VISIBLE);
++    }
++
++    @CalledByNative
++    private boolean isFirefoxTechnicalDataAllowed() {
++        CheckBox checkbox = getContentView().findViewById(R.id.firefox_technical_data);
++        return checkbox.isChecked();
+     }
+ 
+     @CalledByNative

@@ -233,6 +233,8 @@ patches/tennessine/extensions-install-dialog-touch.patch
 patches/tennessine/extensions-install-prompt-window.patch
 # A permissions prompt closed without an answer isn't a Deny.
 patches/tennessine/extensions-permissions-prompt-closed.patch
+# The technical data checkbox in a Firefox add-on's install prompt.
+patches/tennessine/firefox-technical-data-prompt.patch
 # A dialog's custom view in a scroll view shows whatever order its properties bind in: the
 # install prompt's list.
 patches/tennessine/modal-dialog-scrollable-custom-view.patch
