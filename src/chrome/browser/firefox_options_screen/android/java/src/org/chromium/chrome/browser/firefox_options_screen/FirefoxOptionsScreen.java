@@ -105,15 +105,22 @@ public final class FirefoxOptionsScreen {
      * the toolbar hide the address: a website or another extension can get into the screen too.
      */
     public static boolean isAddOnPage(Context context, @Nullable Tab tab) {
-        GURL url = getLoadedUrl(tab);
-        // The screen before its first page. A tab that a page opened has a parent, and its empty
-        // document can have that page's content.
-        if (url.isEmpty()) return tab == null || tab.getParentId() == Tab.INVALID_TAB_ID;
+        // The screen before its first tab.
+        if (tab == null) return true;
 
         Intent intent = getIntent(context);
         Uri options = intent == null ? null : intent.getData();
-        return options != null
-                && UrlConstants.CHROME_EXTENSION_SCHEME.equals(url.getScheme())
+        if (options == null) return false;
+
+        GURL url = getLoadedUrl(tab);
+        // Before its first page, a tab may wait for the options only: another extension can open
+        // a tab in the screen, and Android can restore one with a website. A tab that a page opened
+        // has a parent, and its empty document can have that page's content.
+        if (url.isEmpty()) {
+            return tab.getParentId() == Tab.INVALID_TAB_ID
+                    && tab.getUrl().getSpec().equals(options.toString());
+        }
+        return UrlConstants.CHROME_EXTENSION_SCHEME.equals(url.getScheme())
                 && url.getHost().equals(options.getHost());
     }
 

@@ -2,8 +2,7 @@
 # Android: a custom tab over the user's page (src/chrome/browser/firefox_options_screen), with the
 # add-on's name as its title, a back button that does what Back does, and no menu. Pages that
 # aren't the add-on's show their address. Its window has the type APP_POPUP, which nothing else has
-# on Android and by which dubna's firefox_options_screen.h knows it, and comes after the others in
-# the order of activation: the user's window stays the current one.
+# on Android and by which dubna's firefox_options_screen.h knows it.
 # Our own code, written for tennessine.
 --- a/chrome/android/BUILD.gn
 +++ b/chrome/android/BUILD.gn
@@ -77,19 +76,20 @@
  import org.chromium.chrome.browser.flags.ChromeFeatureList;
  import org.chromium.chrome.browser.share.ShareDelegate.ShareOrigin;
  import org.chromium.chrome.browser.share.ShareDelegateSupplier;
-@@ -214,6 +216,11 @@ public class CustomTabToolbarCoordinator
+@@ -214,6 +216,12 @@ public class CustomTabToolbarCoordinator
              manager.setToolbarShadowVisibility(View.GONE);
          }
          showCustomButtonsOnToolbar();
 +        // tennessine: a Firefox add-on's options have a title and a back button only.
 +        if (FirefoxOptionsScreen.isShownIn(mActivity)) {
 +            manager.hideMenuButtonPersistently(TokenHolder.INVALID_TOKEN);
-+            manager.setUrlBarHidden(true);
++            manager.setUrlBarHidden(
++                    FirefoxOptionsScreen.isAddOnPage(mActivity, mTabProvider.getTab()));
 +        }
  
          if (WebAppHeaderUtils.isWebAppHeaderEnabled(mIntentDataProvider)
                  && mDesktopWindowStateManager != null) {
-@@ -323,6 +330,11 @@ public class CustomTabToolbarCoordinator
+@@ -323,6 +331,11 @@ public class CustomTabToolbarCoordinator
      }
  
      private void onCloseButtonClick() {
@@ -181,30 +181,3 @@
      # tennessine: Opera's add-on store's user agent.
      "//chrome/browser/off_store_installs",
      ":active_use_util",
---- a/chrome/browser/ui/browser_window/internal/android/browser_window_interface_iterator_android.cc
-+++ b/chrome/browser/ui/browser_window/internal/android/browser_window_interface_iterator_android.cc
-@@ -4,6 +4,8 @@
- 
- #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
- 
-+#include <algorithm>
-+
- #include "base/android/jni_android.h"
- #include "chrome/browser/ui/browser_window/internal/android/android_browser_window_enumerator.h"
- #include "chrome/browser/ui/browser_window/internal/jni/BrowserWindowInterfaceIteratorAndroid_jni.h"
-@@ -31,7 +33,14 @@ GetBrowserWindowInterfacesOrderedByActiv
-       Java_BrowserWindowInterfaceIteratorAndroid_getBrowserWindowInterfacesOrderedByActivation(
-           AttachCurrentThread());
- 
--  return CastBrowserWindowPtrValues(browser_window_ptr_values);
-+  // tennessine: the screen of a Firefox add-on's options (FirefoxOptionsScreen)
-+  // is never the current window: the user's window behind it stays that.
-+  std::vector<BrowserWindowInterface*> windows =
-+      CastBrowserWindowPtrValues(browser_window_ptr_values);
-+  std::ranges::stable_partition(windows, [](BrowserWindowInterface* window) {
-+    return window->GetType() != BrowserWindowInterface::TYPE_APP_POPUP;
-+  });
-+  return windows;
- }
- }  // namespace
- 

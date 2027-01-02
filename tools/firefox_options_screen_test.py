@@ -6,8 +6,9 @@ As in Firefox for Android, an options page without open_in_tab opens in a screen
 runtime.openOptionsPage() and from the settings button in chrome://extensions. Back, the toolbar's
 arrow, window.close() and turning the add-on off or removing it close it, and the user's page behind
 it, private ones too, is as it was. Only the add-on's own pages show under its name: a website, an
-empty document and another extension's page don't. To the add-on the page is a tab that
-isn't active. The screen keeps what was typed when the device turns, resizes for
+empty document and another extension's page don't, also while one loads or Android restores it. To
+the add-on the page is a tab that isn't active. A Chrome extension has the screen's window as its
+current one, as it has any window in front. The screen keeps what was typed when the device turns, resizes for
 the keyboard, opens the file picker and follows links. Two controls open their options in a tab, as
 before: a Firefox add-on with open_in_tab, and a Chrome extension with the first one's code, which
 has no Gecko ID, as one from a .crx has none. With APK, the test first installs that build over the
@@ -17,15 +18,17 @@ Usage: tools/firefox_options_screen_test.py [APK]
 """
 import argparse
 import html
+import http.server
 import json
 import re
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 from extensions_test import (COMMAND_LINE, EXTENSIONS, developer_mode, evaluate, extension_key,
-                             restart, write_extension)
+                             pid, restart, start, write_extension)
 from screenshots import PACKAGE, Devtools, adb, devtools, shell, tap
 from xpi_install_test import open_incognito_tab, screen, serve, targets, wait_for
 
@@ -119,10 +122,30 @@ def tap_page(height):
     shell(f'input tap {size[0] // 2} {int(size[1] * height)}')
 
 
+class OnceHandler(http.server.BaseHTTPRequestHandler):
+    """Answers the first request of each path, and leaves the later ones waiting."""
+    seen = set()
+
+    def do_GET(self):
+        if self.path in self.seen or self.path.startswith('/never'):
+            time.sleep(300)
+            return
+        self.seen.add(self.path)
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html')
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(b'<!DOCTYPE html><title>Once</title>A website')
+
+    def log_message(self, *args):
+        pass
+
+
 class Test:
-    def __init__(self, ids, url):
+    def __init__(self, ids, url, slow_url):
         self.ids = ids
         self.url = url
+        self.slow_url = slow_url
         self.addon = ids[SCREEN]
 
     def open_user_page(self):
@@ -223,6 +246,35 @@ class Test:
         wait_for(lambda: pages(other, 'more.html'), 20, "the other extension's page")
         check("another extension's page", other[:10])
 
+        # A page that has not answered yet, in a tab that another extension opens in the screen.
+        self.open_screen()
+        self.wait_options_toolbar()
+        run(other, BACKGROUND, f"""
+            const [tab] = await new Promise(done =>
+                chrome.tabs.query({{windowType: "popup"}}, done));
+            await new Promise(done => chrome.tabs.create(
+                {{windowId: tab.windowId, url: "{self.slow_url}/never"}}, done));""")
+        check('a page that still loads', '127.0.0.1')
+
+    def run_restored_website(self):
+        """Android ends the browser behind the screen and starts it again, with a website in the
+        screen that doesn't answer any more."""
+        self.open_screen()
+        site = f'{self.slow_url}/once{time.monotonic_ns()}'
+        run(self.addon, 'options.html', f'setTimeout(() => {{ location.href = "{site}"; }});')
+        wait_for(lambda: any(t['title'] == 'Once' for t in targets()), 20, 'the website')
+        shell('input keyevent KEYCODE_HOME')
+        time.sleep(5)  # the browser saves its tabs
+        first = pid()
+        shell(f'am kill {PACKAGE}')
+        wait_for(lambda: pid() != first, 20, 'the browser to end')
+        start()
+        if not screen_shown():
+            print('  Android did not restore the screen')
+            return
+        wait_for(lambda: '127.0.0.1' in (toolbar('url_bar') or ''), 20, "the website's address")
+        assert toolbar('title_bar') != SCREEN, "a restored website shows under the add-on's name"
+
     def run_over_a_private_page(self):
         self.open_user_page()
         private = f'{self.url.split("#")[0]}?private'
@@ -282,12 +334,23 @@ class Test:
             const ids = async query => (await browser.tabs.query(query)).map(tab => tab.id);
             return {sender: window.sender.tab.id, active: await ids({active: true}),
                     current: await ids({active: true, currentWindow: true}), all: await ids({}),
+                    last: await ids({active: true, lastFocusedWindow: true}),
                     views: browser.extension.getViews({type: "tab"})
                                             .map(view => view.location.pathname),
                     activated: window.activated};""")
         assert page[0] in found.pop('all'), 'tabs.query({}) leaves the options page out'
         assert found == {'sender': page[0], 'active': [self.tab], 'current': [self.tab],
-                         'views': ['/options.html'], 'activated': []}, (found, page, self.tab)
+                         'last': [self.tab], 'views': ['/options.html'],
+                         'activated': []}, (found, page, self.tab)
+        # A Chrome extension's current window is the one in front, as Chromium has it.
+        found = run(self.ids[CHROME], BACKGROUND, """
+            const ids = query => new Promise(done =>
+                chrome.tabs.query(query, tabs => done(tabs.map(tab => tab.id))));
+            const last = await new Promise(done => chrome.windows.getLastFocused(done));
+            return [await ids({active: true, currentWindow: true}),
+                    await ids({active: true, lastFocusedWindow: true}),
+                    await ids({active: true, windowId: last.id})];""")
+        assert found == [[page[0]]] * 3, (found, page, self.tab)
         # As in Firefox, currentWindow is the page's own window in its query, and a call without a
         # tab ID is for the user's tab.
         found = run(self.addon, 'options.html', """
@@ -384,6 +447,11 @@ def main():
         (tmp / 'site/index.html').write_text('<!DOCTYPE html><title>Website</title>A website')
         port = serve(tmp / 'site').server_address[1]
         adb('reverse', f'tcp:{port}', f'tcp:{port}')
+        slow_server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), OnceHandler)
+        slow_server.daemon_threads = True
+        threading.Thread(target=slow_server.serve_forever, daemon=True).start()
+        slow = slow_server.server_address[1]
+        adb('reverse', f'tcp:{slow}', f'tcp:{slow}')
         shell(f'rm -rf {EXTENSIONS}; mkdir -p {EXTENSIONS}')
         for number in range(len(ids)):
             adb('push', str(tmp / f'options{number}'), f'{EXTENSIONS}/options{number}')
@@ -399,7 +467,7 @@ def main():
             shell('settings put system accelerometer_rotation 0; '
                   'settings put system user_rotation 0; '
                   'settings put secure show_ime_with_hard_keyboard 1')
-            test = Test(ids, f'http://127.0.0.1:{port}/index.html')
+            test = Test(ids, f'http://127.0.0.1:{port}/index.html', f'http://127.0.0.1:{slow}')
             for name, step in (('runtime.openOptionsPage and back', test.run_from_the_api),
                                ('the settings button, and the add-on turned off',
                                 test.run_from_the_settings_button),
@@ -407,6 +475,7 @@ def main():
                                ('links and new tabs', test.run_links_and_tabs),
                                ("a website's and another extension's page",
                                 test.run_foreign_pages),
+                               ('a website that Android restores', test.run_restored_website),
                                ('over a private page', test.run_over_a_private_page),
                                ('keyboard, file picker and rotation',
                                 test.run_keyboard_picker_and_rotation),
@@ -426,6 +495,7 @@ def main():
                 time.sleep(2)
             developer_mode(was_developer_mode)
             adb('reverse', '--remove', f'tcp:{port}')
+            adb('reverse', '--remove', f'tcp:{slow}')
             shell(f'rm -rf {COMMAND_LINE} {EXTENSIONS}')
             shell(f'am force-stop {PACKAGE}')
     print(f'{len(failures)} failed: {", ".join(failures)}' if failures else 'all passed')
