@@ -235,6 +235,17 @@ def run_pinned_tab(ids):
 
 
 def run_tab_zoom(ids):
+    # Chromium multiplies a page's zoom by Android's font size, in getZoom() too.
+    scale = shell('settings get system font_scale').strip()
+    shell('settings put system font_scale 1.0')
+    try:
+        check_tab_zoom(ids)
+    finally:
+        shell('settings delete system font_scale' if scale == 'null'
+              else f'settings put system font_scale {scale}')
+
+
+def check_tab_zoom(ids):
     found = ask(ids['manager'], """
         const setting = browser.browserSettings.zoomSiteSpecific;
         const opened = [];
