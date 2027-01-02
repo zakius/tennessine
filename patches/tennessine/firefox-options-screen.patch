@@ -37,6 +37,53 @@
              // Progressive web apps.
              case CustomTabsUiType.MINIMAL_UI_WEBAPP:
              /* Fallthrough */
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/content/CustomTabActivityNavigationController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/content/CustomTabActivityNavigationController.java
+@@ -46,6 +46,7 @@ import org.chromium.chrome.browser.customtabs.CloseButtonNavigator;
+ import org.chromium.chrome.browser.customtabs.CustomTabObserver;
+ import org.chromium.chrome.browser.document.ChromeLauncherActivity;
+ import org.chromium.chrome.browser.externalnav.ExternalNavigationDelegateImpl;
++import org.chromium.chrome.browser.firefox_options_screen.FirefoxOptionsScreen;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.init.ChromeBrowserInitializer;
+ import org.chromium.chrome.browser.lifecycle.ActivityLifecycleDispatcher;
+@@ -256,7 +257,9 @@ public class CustomTabActivityNavigationController
+         // navigation (e.g. TWA share targets, whose action URL is verified to be within the
+         // app's scope) set the initiator themselves; don't clobber that. See
+         // crbug.com/40061291.
+-        if (params.getInitiatorOrigin() == null) {
++        // tennessine: the browser opens a Firefox add-on's options (FirefoxOptionsScreen), and
++        // Chromium blocks an add-on's private page from any other origin.
++        if (params.getInitiatorOrigin() == null && !FirefoxOptionsScreen.isScreen(sourceIntent)) {
+             params.setInitiatorOrigin(Origin.createOpaqueOrigin());
+         }
+ 
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarButtonsViewBinder.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarButtonsViewBinder.java
+@@ -46,6 +46,7 @@ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.browserservices.intents.CustomButtonParams.ButtonType;
+ import org.chromium.chrome.browser.customtabs.features.toolbar.CustomTabToolbarButtonsProperties.SideSheetMaximizeButtonData;
++import org.chromium.chrome.browser.firefox_options_screen.FirefoxOptionsScreen;
+ import org.chromium.components.browser_ui.widget.TintedDrawable;
+ import org.chromium.ui.UiUtils;
+ import org.chromium.ui.modelutil.ListModelChangeProcessor;
+@@ -203,6 +204,15 @@ public class CustomTabToolbarButtonsViewBinder
+         if (model.get(CLOSE_BUTTON).visible) {
+             var closeButton = view.ensureCloseButtonInflated();
+             closeButton.setImageDrawable(model.get(CLOSE_BUTTON).icon);
++            // tennessine: a Firefox add-on's options have a back button.
++            Context context = view.getContext();
++            if (FirefoxOptionsScreen.isShownIn(context)) {
++                closeButton.setImageDrawable(
++                        UiUtils.getTintedDrawable(
++                                context, R.drawable.ic_arrow_back_24dp, model.get(TINT)));
++                closeButton.setTag(R.id.custom_tabs_toolbar_tintable, true);
++                closeButton.setContentDescription(context.getString(R.string.back));
++            }
+             closeButton.setOnLongClickListener(view);
+             closeButton.setOnClickListener(model.get(CLOSE_BUTTON).clickListener);
+ 
 --- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/desktop_popup_header/DesktopPopupHeaderUtils.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/desktop_popup_header/DesktopPopupHeaderUtils.java
 @@ -15,6 +15,7 @@ import org.chromium.build.annotations.Nu
@@ -103,15 +150,7 @@
              RecordUserAction.record("CustomTabs.CloseButtonClicked.DownloadsUI");
 --- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbar.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbar.java
-@@ -48,6 +48,7 @@ import androidx.annotation.ColorRes;
- import androidx.annotation.DimenRes;
- import androidx.annotation.Dimension;
- import androidx.annotation.VisibleForTesting;
-+import androidx.appcompat.content.res.AppCompatResources;
- import androidx.core.widget.ImageViewCompat;
- 
- import org.chromium.base.Callback;
-@@ -72,6 +73,7 @@ import org.chromium.chrome.browser.custo
+@@ -72,6 +72,7 @@ import org.chromium.chrome.browser.custo
  import org.chromium.chrome.browser.customtabs.features.branding.ToolbarBrandingOverlayCoordinator;
  import org.chromium.chrome.browser.customtabs.features.branding.ToolbarBrandingOverlayProperties;
  import org.chromium.chrome.browser.ephemeraltab.EphemeralTabCoordinator;
@@ -119,21 +158,7 @@
  import org.chromium.chrome.browser.flags.ChromeFeatureList;
  import org.chromium.chrome.browser.omnibox.LocationBar;
  import org.chromium.chrome.browser.omnibox.LocationBarDataProvider;
-@@ -533,6 +535,13 @@ public class CustomTabToolbar extends To
- 
-     @Override
-     protected void setCloseButtonImageResource(@Nullable Drawable drawable) {
-+        // tennessine: a Firefox add-on's options have a back button.
-+        if (drawable != null && FirefoxOptionsScreen.isShownIn(getContext())) {
-+            drawable =
-+                    AppCompatResources.getDrawable(getContext(), R.drawable.ic_arrow_back_24dp);
-+            mCloseButton.setTag(R.id.custom_tabs_toolbar_tintable, true);
-+            mCloseButton.setContentDescription(getContext().getString(R.string.back));
-+        }
-         mCloseButton.setVisibility(drawable != null ? View.VISIBLE : View.GONE);
-         mCloseButton.setImageDrawable(drawable);
-         if (drawable != null) {
-@@ -640,7 +649,11 @@ public class CustomTabToolbar extends To
+@@ -640,7 +641,11 @@ public class CustomTabToolbar extends To
      protected void onNavigatedToDifferentPage() {
          super.onNavigatedToDifferentPage();
          assumeNonNull(mLocationBarModel).notifyTitleChanged();
@@ -146,7 +171,7 @@
              if (mFirstUrl == null || mFirstUrl.isEmpty()) {
                  mFirstUrl = assumeNonNull(getCurrentTab()).getUrl();
              } else {
-@@ -1444,6 +1457,13 @@ public class CustomTabToolbar extends To
+@@ -1444,6 +1449,13 @@ public class CustomTabToolbar extends To
  
          private void updateTitleBar() {
              if (mCurrentlyShowingBranding) return;
