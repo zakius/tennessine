@@ -249,6 +249,8 @@ patches/tennessine/extensions-context-menu-click.patch
 patches/tennessine/extensions-context-menu-frame.patch
 # Installed web apps: first-launch notice and extension actions in minimal UI.
 patches/tennessine/webapp-extensions.patch
+# A Firefox add-on's options in their own screen (src/chrome/browser/firefox_options_screen).
+patches/tennessine/firefox-options-screen.patch
 # PDF files that other apps open.
 patches/tennessine/open-pdf-files.patch
 # Build-time hardening, from dubna: the strong stack protector, also beside args.gn's shadow call

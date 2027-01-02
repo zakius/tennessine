@@ -160,9 +160,10 @@ def check(workdir, stop, beta=None):
     git('checkout', '-q', '-f', f'refs/tags/{version}', check=True)
     git('clean', '-qfd', check=True)
     # gclient dependencies that patches edit: Helium's search patches (search_engines_data) and
-    # block-requests (devtools-frontend).
+    # block-requests (devtools-frontend), and dubna's firefox-add-ons (v8).
     deps_text = (src / 'DEPS').read_text()
-    for dep in ('third_party/search_engines_data/resources', 'third_party/devtools-frontend/src'):
+    for dep in ('third_party/search_engines_data/resources', 'third_party/devtools-frontend/src',
+                'v8'):
         m = re.search(rf"'src/{re.escape(dep)}':\s*Var\('chromium_git'\)\s*\+\s*'([^']+)'\s*\+\s*'@'"
                       rf"\s*\+\s*(?:'([0-9a-f]+)'|Var\('(\w+)'\))", deps_text)
         if not m:

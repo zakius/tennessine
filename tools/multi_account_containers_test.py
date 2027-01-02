@@ -235,7 +235,7 @@ def test_always_open():
     wait_popup_closed()
     shown_tab(page['url'], WORK)
     rules = 'browser.contextualIdentities.querySiteAssociations({})'
-    expected = [{'site': OTHER, 'cookieStoreId': WORK}]
+    expected = [{'site': OTHER, 'cookieStoreId': WORK, 'includeSubdomains': False}]
     wait_for(lambda: in_background(rules) == expected, 30, 'the Traffic Control rule')
     assert in_settings(f'.{OTHER}'), 'Settings > Containers has no such rule'
     # A link from another app starts outside containers; the rule moves it.
@@ -244,6 +244,27 @@ def test_always_open():
     user_agents = Sites.user_agents['/after']
     assert all(DESKTOP_UA.fullmatch(ua) for ua in user_agents), \
         f'"Desktop site" is on, and the page was asked for as {user_agents}'
+    child = f'www.{OTHER}'
+    lookup = f"browser.contextualIdentities.getSiteAssociation({{site: '{child}'}})"
+    assert in_background(lookup) is None
+    in_background(f"browser.contextualIdentities.setSiteAssociation({{site: '{OTHER}',"
+                  f" cookieStoreId: '{WORK}', includeSubdomains: true}})")
+    assert in_background(lookup) == {**expected[0], 'includeSubdomains': True}
+    url = f'https://{child}/subdomain'
+    shell(f'am start -a android.intent.action.VIEW -d {url} {PACKAGE}')
+    shown_tab(url, WORK)
+
+
+def test_open_in_reader_mode():
+    # Firefox for Android accepts both values and loads the original URL.
+    for flag in ('false', 'true'):
+        url = f'https://{OTHER}/reader-{flag}'
+        initial = in_background(f"browser.tabs.create({{url: '{url}', cookieStoreId: '{WORK}',"
+                                f" openInReaderMode: {flag}}})")
+        loaded = shown_tab(url, WORK)
+        assert loaded['id'] == initial['id'], (initial, loaded)
+        for tab in (initial, loaded):
+            assert tab['isInReaderMode'] is False and tab['isArticle'] is False, tab
 
 
 def test_delete():
@@ -296,7 +317,7 @@ def main():
         server = amo_user_agent_test.serve(Path(keys), Sites)
         port = server.server_address[1]
         adb('reverse', f'tcp:{port}', f'tcp:{port}')
-        rules = ', '.join(f'MAP {host} 127.0.0.1:{port}' for host in (AMO, OTHER))
+        rules = ', '.join(f'MAP {host} 127.0.0.1:{port}' for host in (AMO, OTHER, f'www.{OTHER}'))
         Path(keys, 'command-line').write_text(
             f'_ --host-resolver-rules="{rules}" --ignore-certificate-errors-spki-list={spki}\n')
         adb('push', str(Path(keys, 'command-line')), COMMAND_LINE)
@@ -306,7 +327,7 @@ def main():
         clear_downloads([XPI])
         try:
             for test in (test_install, test_new_container, test_new_tab, test_reopen,
-                         test_always_open, test_delete):
+                         test_open_in_reader_mode, test_always_open, test_delete):
                 failure = test.__name__
                 test()
                 print(f'{test.__name__} pass', flush=True)

@@ -77,22 +77,30 @@ class Devtools:
             data += chunk
         return data
 
-    def call(self, method, **params):
-        self.next_id += 1
-        payload = json.dumps({'id': self.next_id, 'method': method, 'params': params}).encode()
+    def send(self, message):
+        payload = json.dumps(message).encode()
         mask = os.urandom(4)
         size = len(payload)
         head = struct.pack('!BB', 0x81, 0x80 | (size if size < 126 else 126 if size < 65536 else 127))
         head += b'' if size < 126 else struct.pack('!H' if size < 65536 else '!Q', size)
         self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+
+    def receive(self):
+        """The next message; empty for a frame that isn't text."""
+        first, second = self._recv(2)
+        size = second & 0x7f
+        if size == 126:
+            size = struct.unpack('!H', self._recv(2))[0]
+        elif size == 127:
+            size = struct.unpack('!Q', self._recv(8))[0]
+        data = self._recv(size)
+        return json.loads(data) if first & 0x0f == 1 else {}
+
+    def call(self, method, **params):
+        self.next_id += 1
+        self.send({'id': self.next_id, 'method': method, 'params': params})
         while True:
-            first, second = self._recv(2)
-            size = second & 0x7f
-            if size == 126:
-                size = struct.unpack('!H', self._recv(2))[0]
-            elif size == 127:
-                size = struct.unpack('!Q', self._recv(8))[0]
-            message = json.loads(self._recv(size)) if first & 0x0f == 1 else {}
+            message = self.receive()
             if message.get('id') == self.next_id:
                 if 'error' in message:
                     sys.exit(f'screenshots: {method}: {message["error"]}')

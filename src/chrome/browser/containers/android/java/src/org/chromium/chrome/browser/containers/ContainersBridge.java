@@ -75,6 +75,7 @@ public final class ContainersBridge {
         public String urlFilter;
         public String container;
         public boolean enabled;
+        public boolean includeSubdomains;
 
         Rule(String urlFilter, String container, boolean enabled) {
             this.urlFilter = urlFilter;
@@ -130,11 +131,13 @@ public final class ContainersBridge {
             JSONArray list = new JSONArray(ContainersBridgeJni.get().getRules(profile));
             for (int i = 0; i < list.length(); i++) {
                 JSONObject item = list.getJSONObject(i);
-                rules.add(
+                Rule rule =
                         new Rule(
                                 item.optString("url_filter"),
                                 item.optString("container"),
-                                item.optBoolean("enabled", true)));
+                                item.optBoolean("enabled", true));
+                rule.includeSubdomains = item.optBoolean("include_subdomains");
+                rules.add(rule);
             }
         } catch (JSONException e) {
             // As in getContainers().
@@ -151,7 +154,8 @@ public final class ContainersBridge {
                         new JSONObject()
                                 .put("url_filter", rule.urlFilter)
                                 .put("container", rule.container)
-                                .put("enabled", rule.enabled));
+                                .put("enabled", rule.enabled)
+                                .put("include_subdomains", rule.includeSubdomains));
             }
         } catch (JSONException e) {
             return "Not a valid rule";
