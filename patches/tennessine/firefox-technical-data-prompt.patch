@@ -37,7 +37,18 @@
  }
  
  void ExtensionInstallDialogViewAndroid::OnDialogCanceled() {
-@@ -200,6 +208,13 @@
+@@ -159,7 +167,9 @@
+ void ExtensionInstallDialogViewAndroid::BuildPropertyModel() {
+   JNIEnv* env = base::android::AttachCurrentThread();
+ 
+-  bool has_permissions = prompt_->GetPermissionCount() > 0;
++  // tennessine: a Firefox add-on's notes are in the heading.
++  bool has_permissions =
++      prompt_->GetPermissionCount() > 0 || !prompt_->firefox_notes().empty();
+   if (has_permissions) {
+     std::u16string permissions_heading = prompt_->GetPermissionsHeading();
+     std::u16string permissions_show_details =
+@@ -200,6 +210,13 @@
          always_all_sites_text);
    }
  
