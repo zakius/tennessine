@@ -250,6 +250,13 @@ class Test:
         back()
         self.wait_options_toolbar()
 
+        # A page that the add-on doesn't have shows the browser's error, and the options open again.
+        run(self.addon, 'options.html', 'setTimeout(() => { location.href = "missing.html"; });')
+        check("the add-on's missing page", self.addon[:10])
+        run(self.addon, BACKGROUND, 'await browser.runtime.openOptionsPage();')
+        self.wait_screen()
+        self.wait_options_toolbar()
+
         other = self.ids[CHROME]
         run(other, BACKGROUND, """
             const [tab] = await new Promise(done =>

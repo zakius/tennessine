@@ -4,6 +4,8 @@
 
 package org.chromium.chrome.browser.firefox_options_screen;
 
+import static org.chromium.build.NullUtil.assumeNonNull;
+
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
@@ -35,6 +37,7 @@ import org.chromium.components.embedder_support.util.UrlConstants;
 import org.chromium.content_public.browser.WebContents;
 import org.chromium.ui.base.WindowAndroid;
 import org.chromium.url.GURL;
+import org.chromium.url.Origin;
 
 /**
  * The screen of a Firefox add-on's options page without open_in_tab, as Firefox for Android has it:
@@ -84,7 +87,12 @@ public final class FirefoxOptionsScreen {
         IntentUtils.addTrustedIntentExtras(intent);
         activity.startActivity(intent);
         sOpeningUrl = url;
-        PostTask.postDelayedTask(TaskTraits.UI_DEFAULT, () -> sOpeningUrl = null, OPENING_MS);
+        PostTask.postDelayedTask(
+                TaskTraits.UI_DEFAULT,
+                () -> {
+                    if (url.equals(sOpeningUrl)) sOpeningUrl = null;
+                },
+                OPENING_MS);
         return true;
     }
 
@@ -120,8 +128,12 @@ public final class FirefoxOptionsScreen {
             return tab.getParentId() == Tab.INVALID_TAB_ID
                     && tab.getUrl().getSpec().equals(options.toString());
         }
+        // A page that is missing or blocked has its address too, but an opaque origin.
+        Origin origin = assumeNonNull(tab.getWebContents()).getMainFrame().getLastCommittedOrigin();
         return UrlConstants.CHROME_EXTENSION_SCHEME.equals(url.getScheme())
-                && url.getHost().equals(options.getHost());
+                && url.getHost().equals(options.getHost())
+                && origin != null
+                && !origin.isOpaque();
     }
 
     /**

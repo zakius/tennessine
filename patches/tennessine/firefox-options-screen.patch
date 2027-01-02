@@ -123,20 +123,21 @@
  import org.chromium.chrome.browser.flags.ChromeFeatureList;
  import org.chromium.chrome.browser.share.ShareDelegate.ShareOrigin;
  import org.chromium.chrome.browser.share.ShareDelegateSupplier;
-@@ -214,6 +216,12 @@ public class CustomTabToolbarCoordinator
+@@ -214,6 +216,13 @@ public class CustomTabToolbarCoordinator
              manager.setToolbarShadowVisibility(View.GONE);
          }
          showCustomButtonsOnToolbar();
 +        // tennessine: a Firefox add-on's options have a title and a back button only.
 +        if (FirefoxOptionsScreen.isShownIn(mActivity)) {
 +            manager.hideMenuButtonPersistently(TokenHolder.INVALID_TOKEN);
-+            manager.setUrlBarHidden(
-+                    FirefoxOptionsScreen.isAddOnPage(mActivity, mTabProvider.getTab()));
++            if (FirefoxOptionsScreen.isAddOnPage(mActivity, mTabProvider.getTab())) {
++                manager.setUrlBarHidden(true);
++            }
 +        }
  
          if (WebAppHeaderUtils.isWebAppHeaderEnabled(mIntentDataProvider)
                  && mDesktopWindowStateManager != null) {
-@@ -323,6 +331,11 @@ public class CustomTabToolbarCoordinator
+@@ -323,6 +332,11 @@ public class CustomTabToolbarCoordinator
      }
  
      private void onCloseButtonClick() {
