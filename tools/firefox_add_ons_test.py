@@ -229,23 +229,15 @@ def run_pinned_tab(ids):
           return [answers, tabs.map(tab => [names.get(tab.id) || "unpinned", tab.pinned])];
         } finally {
           await browser.windows.remove(other.id);
+          // Android closes it a moment later, and a tab opened until then can close with it.
+          while ((await browser.windows.getAll()).some(({id}) => id === other.id))
+            await new Promise(done => setTimeout(done, 100));
         }""")
     assert found == [[[True, 0, True], [True, 2, True]],
                      [['first', True], ['there', True], ['last', True], ['unpinned', False]]], found
 
 
 def run_tab_zoom(ids):
-    # Chromium multiplies a page's zoom by Android's font size, in getZoom() too.
-    scale = shell('settings get system font_scale').strip()
-    shell('settings put system font_scale 1.0')
-    try:
-        check_tab_zoom(ids)
-    finally:
-        shell('settings delete system font_scale' if scale == 'null'
-              else f'settings put system font_scale {scale}')
-
-
-def check_tab_zoom(ids):
     found = ask(ids['manager'], """
         const setting = browser.browserSettings.zoomSiteSpecific;
         const opened = [];
@@ -316,6 +308,10 @@ def main():
     if args.apk:
         adb('install', '-r', args.apk)
     failures = []
+    # Chromium multiplies a page's zoom by Android's font size, in getZoom() too. A change of the
+    # size recreates the browser's window, so it comes before the browser starts.
+    font_scale = shell('settings get system font_scale').strip()
+    shell('settings put system font_scale 1.0')
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         ids = add_ons(tmp)
@@ -347,6 +343,8 @@ def main():
             developer_mode(was_developer_mode)
             shell(f'rm -rf {COMMAND_LINE} {EXTENSIONS}')
             shell(f'am force-stop {PACKAGE}')
+            shell('settings delete system font_scale' if font_scale == 'null'
+                  else f'settings put system font_scale {font_scale}')
     print(f'{len(failures)} failed: {", ".join(failures)}' if failures else 'all passed')
     sys.exit(1 if failures else 0)
 
