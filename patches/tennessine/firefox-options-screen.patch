@@ -1,8 +1,9 @@
 # A Firefox add-on's options page without open_in_tab opens in its own screen, as in Firefox for
 # Android: a custom tab over the user's page (src/chrome/browser/firefox_options_screen), with the
-# add-on's name as its title and a back button, and no menu. Its window has the type APP_POPUP,
-# which nothing else has on Android and by which dubna's firefox_options_screen.h knows it, and
-# comes after the others in the order of activation: the user's window stays the current one.
+# add-on's name as its title, a back button that does what Back does, and no menu. Pages that
+# aren't the add-on's show their address. Its window has the type APP_POPUP, which nothing else has
+# on Android and by which dubna's firefox_options_screen.h knows it, and comes after the others in
+# the order of activation: the user's window stays the current one.
 # Our own code, written for tennessine.
 --- a/chrome/android/BUILD.gn
 +++ b/chrome/android/BUILD.gn
@@ -37,9 +38,38 @@
              // Progressive web apps.
              case CustomTabsUiType.MINIMAL_UI_WEBAPP:
              /* Fallthrough */
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/desktop_popup_header/DesktopPopupHeaderUtils.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/desktop_popup_header/DesktopPopupHeaderUtils.java
+@@ -15,6 +15,7 @@ import org.chromium.build.annotations.Nu
+ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.browserservices.intents.BrowserServicesIntentDataProvider;
+ import org.chromium.chrome.browser.browserservices.intents.BrowserServicesIntentDataProvider.CustomTabsUiType;
++import org.chromium.chrome.browser.firefox_options_screen.FirefoxOptionsScreen;
+ 
+ @NullMarked
+ public class DesktopPopupHeaderUtils {
+@@ -28,7 +29,9 @@ public class DesktopPopupHeaderUtils {
+     public static boolean isDesktopPopupHeaderEnabled(
+             final BrowserServicesIntentDataProvider intentDataProvider) {
+         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+-                && intentDataProvider.getUiType() == CustomTabsUiType.POPUP;
++                && intentDataProvider.getUiType() == CustomTabsUiType.POPUP
++                // tennessine: a Firefox add-on's options keep their back button.
++                && !FirefoxOptionsScreen.isScreen(intentDataProvider.getIntent());
+     }
+ 
+     @LayoutRes
 --- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbarCoordinator.java
-@@ -39,6 +39,7 @@ import org.chromium.chrome.browser.custo
+@@ -16,6 +16,7 @@ import android.net.Uri;
+ import android.text.TextUtils;
+ import android.view.View;
+ 
++import androidx.activity.ComponentActivity;
+ import androidx.annotation.VisibleForTesting;
+ 
+ import org.chromium.base.ApiCompatibilityUtils;
+@@ -39,6 +40,7 @@ import org.chromium.chrome.browser.custo
  import org.chromium.chrome.browser.customtabs.content.CustomTabActivityNavigationController;
  import org.chromium.chrome.browser.customtabs.content.CustomTabActivityTabProvider;
  import org.chromium.chrome.browser.customtabs.features.desktop_popup_header.DesktopPopupHeaderUtils;
@@ -47,20 +77,41 @@
  import org.chromium.chrome.browser.flags.ChromeFeatureList;
  import org.chromium.chrome.browser.share.ShareDelegate.ShareOrigin;
  import org.chromium.chrome.browser.share.ShareDelegateSupplier;
-@@ -214,6 +215,10 @@ public class CustomTabToolbarCoordinator
+@@ -214,6 +216,11 @@ public class CustomTabToolbarCoordinator
              manager.setToolbarShadowVisibility(View.GONE);
          }
          showCustomButtonsOnToolbar();
 +        // tennessine: a Firefox add-on's options have a title and a back button only.
 +        if (FirefoxOptionsScreen.isShownIn(mActivity)) {
 +            manager.hideMenuButtonPersistently(TokenHolder.INVALID_TOKEN);
++            manager.setUrlBarHidden(true);
 +        }
  
          if (WebAppHeaderUtils.isWebAppHeaderEnabled(mIntentDataProvider)
                  && mDesktopWindowStateManager != null) {
+@@ -323,6 +330,11 @@ public class CustomTabToolbarCoordinator
+     }
+ 
+     private void onCloseButtonClick() {
++        // tennessine: a Firefox add-on's options have a back button. It does what Back does.
++        if (FirefoxOptionsScreen.isShownIn(mActivity)) {
++            ((ComponentActivity) mActivity).getOnBackPressedDispatcher().onBackPressed();
++            return;
++        }
+         RecordUserAction.record("CustomTabs.CloseButtonClicked");
+         if (mIntentDataProvider.shouldEnableEmbeddedMediaExperience()) {
+             RecordUserAction.record("CustomTabs.CloseButtonClicked.DownloadsUI");
 --- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbar.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/features/toolbar/CustomTabToolbar.java
-@@ -72,6 +72,7 @@ import org.chromium.chrome.browser.custo
+@@ -48,6 +48,7 @@ import androidx.annotation.ColorRes;
+ import androidx.annotation.DimenRes;
+ import androidx.annotation.Dimension;
+ import androidx.annotation.VisibleForTesting;
++import androidx.appcompat.content.res.AppCompatResources;
+ import androidx.core.widget.ImageViewCompat;
+ 
+ import org.chromium.base.Callback;
+@@ -72,6 +73,7 @@ import org.chromium.chrome.browser.custo
  import org.chromium.chrome.browser.customtabs.features.branding.ToolbarBrandingOverlayCoordinator;
  import org.chromium.chrome.browser.customtabs.features.branding.ToolbarBrandingOverlayProperties;
  import org.chromium.chrome.browser.ephemeraltab.EphemeralTabCoordinator;
@@ -68,28 +119,42 @@
  import org.chromium.chrome.browser.flags.ChromeFeatureList;
  import org.chromium.chrome.browser.omnibox.LocationBar;
  import org.chromium.chrome.browser.omnibox.LocationBarDataProvider;
-@@ -640,7 +641,12 @@ public class CustomTabToolbar extends To
+@@ -533,6 +535,13 @@ public class CustomTabToolbar extends To
+ 
+     @Override
+     protected void setCloseButtonImageResource(@Nullable Drawable drawable) {
++        // tennessine: a Firefox add-on's options have a back button.
++        if (drawable != null && FirefoxOptionsScreen.isShownIn(getContext())) {
++            drawable =
++                    AppCompatResources.getDrawable(getContext(), R.drawable.ic_arrow_back_24dp);
++            mCloseButton.setTag(R.id.custom_tabs_toolbar_tintable, true);
++            mCloseButton.setContentDescription(getContext().getString(R.string.back));
++        }
+         mCloseButton.setVisibility(drawable != null ? View.VISIBLE : View.GONE);
+         mCloseButton.setImageDrawable(drawable);
+         if (drawable != null) {
+@@ -640,7 +649,11 @@ public class CustomTabToolbar extends To
      protected void onNavigatedToDifferentPage() {
          super.onNavigatedToDifferentPage();
          assumeNonNull(mLocationBarModel).notifyTitleChanged();
 -        if (mLocationBar.isShowingTitleOnly()) {
-+        // tennessine: a Firefox add-on's options. A website opened there shows its address.
++        // tennessine: a Firefox add-on's options. Any other page there shows its address.
 +        if (FirefoxOptionsScreen.isShownIn(getContext())) {
-+            GURL url = assumeNonNull(getCurrentTab()).getUrl();
-+            boolean isAddOnPage = FirefoxOptionsScreen.getTitle(getContext(), url) != null;
++            boolean isAddOnPage = FirefoxOptionsScreen.isAddOnPage(getContext(), getCurrentTab());
 +            if (mLocationBar.isShowingTitleOnly() != isAddOnPage) setUrlBarHidden(isAddOnPage);
 +        } else if (mLocationBar.isShowingTitleOnly()) {
              if (mFirstUrl == null || mFirstUrl.isEmpty()) {
                  mFirstUrl = assumeNonNull(getCurrentTab()).getUrl();
              } else {
-@@ -1444,6 +1450,12 @@ public class CustomTabToolbar extends To
+@@ -1444,6 +1457,13 @@ public class CustomTabToolbar extends To
  
          private void updateTitleBar() {
              if (mCurrentlyShowingBranding) return;
 +            // tennessine: a Firefox add-on's options are under its name, as in Firefox.
-+            String addOnName = FirefoxOptionsScreen.getTitle(getContext(), getUrl());
-+            if (addOnName != null) {
-+                mTitleBar.setText(addOnName);
++            String optionsTitle =
++                    FirefoxOptionsScreen.getTitle(getContext(), mLocationBarDataProvider.getTab());
++            if (optionsTitle != null) {
++                mTitleBar.setText(optionsTitle);
 +                return;
 +            }
              String title = mLocationBarDataProvider.getTitle();
