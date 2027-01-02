@@ -13,7 +13,9 @@ to a free name; each later one over the file of the run before, where
 Android asks whether to overwrite it. Each checks that its download took a
 new name. Then a .xpi whose manifest has no name, which can't install: the
 test finds the message that says why (zakius/dubna#206), and so for a .xpi
-without a Gecko ID. Then the first .xpi in an incognito tab, where it
+without a Gecko ID. Then one that may collect technical data if the user lets
+it: the prompt's checkbox is on at first, and the add-on starts with the answer
+(zakius/tennessine#164). Then the first .xpi in an incognito tab, where it
 installs for the normal profile and its file goes (zakius/dubna#558). Then
 an unsigned .xpi, which installs once the test accepts the prompt, whose
 warning says that Mozilla hasn't checked it (zakius/dubna#233); the test
@@ -62,6 +64,9 @@ NO_GECKO_ID_ERROR = 'This add-on could not be installed because it appears to be
 # oganesson_firefox_add_ons_strings.grdp).
 UNSIGNED_GECKO_ID = 'xpi-unsigned-test@tennessine.test'
 UNSIGNED_WARNING = "Mozilla hasn't checked this add-on."
+# The .xpi with an optional data collection permission, and its checkbox.
+DATA_GECKO_ID = 'xpi-data-test@tennessine.test'
+TECHNICAL_DATA = 'Share technical and interaction data with extension developer'
 DOWNLOADS = '/sdcard/Download'
 # The browser reads its command line there on a userdebug build
 # (AndroidInfo.isDebugAndroid()), and the test root for the switch next to it.
@@ -117,10 +122,11 @@ def amo_signed(files, signer_id, root):
 
 
 def xpi(root, broken=False, gecko_id=GECKO_ID, signed=True, gecko_android=True, version='1.0',
-        permissions=()):
+        permissions=(), optional_data=()):
     """A test .xpi, signed by ROOT for its Gecko ID unless not SIGNED;
     without a Gecko ID, unsigned. Its manifest has Firefox for Android's key
-    unless not GECKO_ANDROID."""
+    unless not GECKO_ANDROID. OPTIONAL_DATA is the data it may collect if the
+    user lets it."""
     manifest = {
         'manifest_version': 2,
         'name': NAME,
@@ -134,13 +140,17 @@ def xpi(root, broken=False, gecko_id=GECKO_ID, signed=True, gecko_android=True, 
     }
     if gecko_android:
         manifest['browser_specific_settings']['gecko_android'] = {}
+    if optional_data:
+        manifest['browser_specific_settings']['gecko']['data_collection_permissions'] = {
+            'required': ['none'], 'optional': list(optional_data)}
     if broken:
         del manifest['name']
     if not gecko_id:
         del manifest['browser_specific_settings']
     files = {
         'manifest.json': json.dumps(manifest),
-        'background.js': 'window.started = true;\n',
+        'background.js': 'window.started = true;\n'
+                         'window.granted = browser.permissions.getAll();\n',
         'icon.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
                     '<rect width="16" height="16" fill="green"/></svg>',
     }
@@ -485,6 +495,38 @@ def run_unsigned(url, addon_id):
     uninstall(addon_id)
 
 
+def technical_data_checked():
+    """Whether the install prompt's checkbox is on; None without one."""
+    for node in re.findall(r'<node [^>]*>', screen()):
+        if f' text="{TECHNICAL_DATA}"' in node:
+            return ' checked="true"' in node
+    return None
+
+
+def run_technical_data(url, addon_id, allow):
+    """The prompt's checkbox starts on, and the add-on has the answer as it starts."""
+    uninstall(addon_id)
+    tap_link(url)
+    wait_for(lambda: technical_data_checked() is not None, 30, 'the checkbox')
+    assert technical_data_checked(), 'the checkbox is off at first'
+    if not allow:
+        time.sleep(1)  # the prompt ignores taps for a moment after it opens
+        wait_for(lambda: tap_text(TECHNICAL_DATA) and not technical_data_checked(), 30,
+                 'the checkbox to go off')
+    wait_for(lambda: tap_text(r'Add extension'), 30, 'the install prompt')
+    target = wait_for(lambda: background(addon_id), 30, 'the add-on to start')
+    session = Devtools(target['webSocketDebuggerUrl'])
+    wait_for(lambda: session.call('Runtime.evaluate',
+                                  expression='window.started === true')['result']['value'],
+             30, 'its background script')
+    granted = session.call('Runtime.evaluate', awaitPromise=True, returnByValue=True,
+                           expression='window.granted.then(all => all.data_collection)')
+    session.close()
+    assert granted['result'].get('value') == (['technicalAndInteraction'] if allow else []), granted
+    close_installed_dialog()
+    uninstall(addon_id)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('apk', nargs='?')
@@ -512,7 +554,9 @@ def main():
         Path(tmp, 'no-id.xpi').write_bytes(xpi(root, gecko_id=None))
         Path(tmp, 'unsigned.xpi').write_bytes(
             xpi(root, gecko_id=UNSIGNED_GECKO_ID, signed=False, permissions=['identity']))
-        names = ('test', 'broken', 'no-id', 'unsigned')
+        Path(tmp, 'data.xpi').write_bytes(
+            xpi(root, gecko_id=DATA_GECKO_ID, optional_data=['technicalAndInteraction']))
+        names = ('test', 'broken', 'no-id', 'unsigned', 'data')
         for name in names:
             write_page(tmp, f'{name}.xpi')
         server = serve(tmp)
@@ -571,8 +615,18 @@ def main():
             except AssertionError as error:
                 failures += 1
                 print(f'unsigned .xpi FAIL: {error}')
+            for allow in (True, False):
+                name = f'technical data {"allowed" if allow else "refused"}'
+                try:
+                    run_technical_data(f'http://localhost:{port}/data.html',
+                                       extension_id(DATA_GECKO_ID), allow)
+                    print(f'{name} pass')
+                except AssertionError as error:
+                    failures += 1
+                    print(f'{name} FAIL: {error}')
             if not failures:  # a failed run leaves its add-on
-                wait_uninstalled(addon_id, extension_id(UNSIGNED_GECKO_ID))
+                wait_uninstalled(addon_id, extension_id(UNSIGNED_GECKO_ID),
+                                 extension_id(DATA_GECKO_ID))
         finally:
             shell(f'rm -f {COMMAND_LINE} {DEVICE_ROOT}')
             adb('reverse', '--remove', f'tcp:{port}')
@@ -581,7 +635,7 @@ def main():
             sink.shutdown()
             sink.server_close()
         assert not connections, f'Connections to the callback host: {connections}'
-    print(f'{args.repeat + 4 - failures} of {args.repeat + 4} passed')
+    print(f'{args.repeat + 6 - failures} of {args.repeat + 6} passed')
     sys.exit(1 if failures else 0)
 
 
