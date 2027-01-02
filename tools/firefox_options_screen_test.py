@@ -155,16 +155,24 @@ class Test:
             back()
             time.sleep(2)
         self.url = self.url.split('#')[0] + f'#{time.monotonic_ns()}'
-        self.tab = run(self.addon, BACKGROUND, f"""
+        self.tab, events = run(self.addon, BACKGROUND, f"""
+            while (!window.activated)  // the add-on still starts
+              await new Promise(done => setTimeout(done, 100));
+            window.activated.length = 0;
             const tab = await browser.tabs.create({{url: {json.dumps(self.url)}}});
             while ((await browser.tabs.get(tab.id)).status !== "complete")
               await new Promise(done => setTimeout(done, 100));
-            // Android sends the new tab's onActivated several times, the last ones late.
+            let events = 0;
             do {{
+              events += window.activated.length;
               window.activated.length = 0;
               await new Promise(done => setTimeout(done, 1000));
             }} while (window.activated.length);
-            return tab.id;""")
+            return [tab.id, events];""")
+        # A known bug, older than the options screen, which firefox/test_ext_options_ui.py
+        # fails on. Its late events would count as the options screen's.
+        if events > 2:
+            print(f'  known bug: {events} onActivated and onHighlighted for a new tab, not 2')
         evaluate(self.user_page(), 'window.marked = true')
 
     def user_page(self):
@@ -413,6 +421,7 @@ class Test:
         back()  # closes the keyboard
         wait_for(lambda: run(self.addon, 'options.html', 'return visualViewport.height;')
                  > height * 0.9, 20, 'the keyboard to close')
+        time.sleep(1)  # it still slides away, over the page
         tap_page(0.75)
         wait_for(lambda: PACKAGE not in front(), 20, 'the file picker')
         back()
@@ -420,7 +429,9 @@ class Test:
         if PACKAGE not in front():  # a permission prompt came before the picker
             back()
         wait_for(screen_shown, 20, 'the screen after the file picker')
-        shell('settings put system user_rotation 1')
+        # uiautomator, which the steps before ran, turns auto-rotate on again.
+        shell('settings put system accelerometer_rotation 0; '
+              'settings put system user_rotation 1')
         try:
             wait_for(lambda: run(self.addon, 'options.html', 'return innerWidth > innerHeight;'),
                      20, 'landscape')
