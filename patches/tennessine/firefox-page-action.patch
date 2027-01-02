@@ -1,0 +1,177 @@
+# Firefox add-ons' page actions in the address bar (zakius/tennessine#162).
+# FirefoxPageActions follows the toolbar's active tab and action notifications.
+# The same popup as a pinned action's opens at the address bar button.
+--- a/chrome/browser/ui/android/extensions/BUILD.gn
++++ b/chrome/browser/ui/android/extensions/BUILD.gn
+@@ -45,6 +45,7 @@
+       "extensions_menu_delegate_android.h",
+       "extensions_toolbar_android.cc",
+       "extensions_toolbar_android.h",
++      "firefox_page_actions.cc",
+     ]
+     public_deps = [ "//chrome/browser/ui/side_panel/android" ]
+     deps = [
+@@ -66,6 +67,7 @@
+       "//chrome/browser/ui/toolbar",
+       "//chrome/common",
+       "//components/input",
++      "//components/sessions",
+       "//content/public/browser",
+       "//extensions/browser",
+       "//extensions/browser:extension_action_enums",
+@@ -134,6 +136,7 @@
+       "java/src/org/chromium/chrome/browser/ui/extensions/ExtensionsMenuButtonState.java",
+       "java/src/org/chromium/chrome/browser/ui/extensions/ExtensionsMenuTypes.java",
+       "java/src/org/chromium/chrome/browser/ui/extensions/ExtensionsToolbarBridge.java",
++      "java/src/org/chromium/chrome/browser/ui/extensions/FirefoxPageActions.java",
+       "java/src/org/chromium/chrome/browser/ui/extensions/RequestAccessButtonParams.java",
+     ]
+     srcjar_deps += [
+@@ -161,6 +164,7 @@
+       "java/src/org/chromium/chrome/browser/ui/extensions/ExtensionsMenuButtonState.java",
+       "java/src/org/chromium/chrome/browser/ui/extensions/ExtensionsMenuTypes.java",
+       "java/src/org/chromium/chrome/browser/ui/extensions/ExtensionsToolbarBridge.java",
++      "java/src/org/chromium/chrome/browser/ui/extensions/FirefoxPageActions.java",
+       "java/src/org/chromium/chrome/browser/ui/extensions/RequestAccessButtonParams.java",
+     ]
+     deps = [ "//chrome/browser/ui/browser_window/public/android:jni" ]
+--- a/chrome/browser/ui/android/omnibox/java/res/layout/url_action_container.xml
++++ b/chrome/browser/ui/android/omnibox/java/res/layout/url_action_container.xml
+@@ -9,6 +9,16 @@
+     xmlns:app="http://schemas.android.com/apk/res-auto">
+ 
+     <!-- LINT.IfChange(toolbar_tablet_components) -->
++
++    <HorizontalScrollView
++        android:id="@+id/firefox_page_actions"
++        android:layout_width="wrap_content"
++        android:layout_height="?attr/locationBarActionButtonHeight"
++        android:scrollbars="none"
++        android:focusable="false"
++        app:layout_constraintTop_toTopOf="parent"
++        app:layout_constraintBottom_toBottomOf="parent"
++        app:layout_constraintEnd_toStartOf="@id/omnibox_chip_container"/>
+ 
+     <!-- Omnibox chip container. -->
+     <LinearLayout
+@@ -103,7 +113,7 @@
+         android:layout_width="0dp"
+         android:layout_height="0dp"
+         app:barrierDirection="start"
+-        app:constraint_referenced_ids="omnibox_chip_container,fusebox_activation_chip,composeplate_button,install_button,delete_button,mic_button,margin_spacer"/>
++        app:constraint_referenced_ids="firefox_page_actions,omnibox_chip_container,fusebox_activation_chip,composeplate_button,install_button,delete_button,mic_button,margin_spacer"/>
+ 
+     <!-- URL Bar barrier for multimodal location bar -->
+     <androidx.constraintlayout.widget.Barrier
+@@ -111,6 +121,6 @@
+         android:layout_width="0dp"
+         android:layout_height="0dp"
+         app:barrierDirection="start"
+-        app:constraint_referenced_ids="omnibox_chip_container,fusebox_activation_chip,composeplate_button,install_button,delete_button,margin_spacer"/>
++        app:constraint_referenced_ids="firefox_page_actions,omnibox_chip_container,fusebox_activation_chip,composeplate_button,install_button,delete_button,margin_spacer"/>
+ 
+ </merge>
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarLayout.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarLayout.java
+@@ -380,6 +380,7 @@
+     /* package */ void setUrlActionContainerVisibility(boolean shouldShow) {
+         mShowUrlButtons = shouldShow;
+ 
++        setButtonVisibility(findViewById(R.id.firefox_page_actions), !mUrlBarLaidOutAtFocusedWidth);
+         setInstallButtonVisibility(mShowInstallButton);
+         setZoomButtonVisibility(mShowZoomButton);
+         setMicButtonVisibility(mShowMicButton);
+@@ -404,6 +405,7 @@
+             boolean isUrlFocusChangeInProgress) {
+         float urlFocusPercentage = Math.max(ntpSearchBoxScrollFraction, urlFocusChangeFraction);
+         mUrlBarLaidOutAtFocusedWidth = urlFocusPercentage > 0.0f || mUrlBar.hasFocus();
++        setButtonVisibility(findViewById(R.id.firefox_page_actions), !mUrlBarLaidOutAtFocusedWidth);
+         // Update centering state immediately to avoid race conditions in animations.
+         updateCenteringUrlAndStatusState();
+ 
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionListMediator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionListMediator.java
+@@ -15,6 +15,7 @@
+ import android.view.MotionEvent;
+ import android.view.View;
+ import android.view.ViewConfiguration;
++import android.widget.HorizontalScrollView;
+ 
+ import androidx.annotation.VisibleForTesting;
+ 
+@@ -35,6 +36,7 @@
+ import org.chromium.chrome.browser.ui.extensions.ExtensionActionContextMenuBridge;
+ import org.chromium.chrome.browser.ui.extensions.ExtensionActionPopupContents;
+ import org.chromium.chrome.browser.ui.extensions.ExtensionsToolbarBridge;
++import org.chromium.chrome.browser.ui.extensions.FirefoxPageActions;
+ import org.chromium.chrome.browser.ui.toolbar.InvocationSource;
+ import org.chromium.components.embedder_support.contextmenu.ContextMenuPopulatorFactory;
+ import org.chromium.content_public.browser.WebContents;
+@@ -143,6 +145,7 @@
+     private @Nullable String mHoverCardActionId;
+     private @Nullable Runnable mShowHoverCardRunnable;
+ 
++    private @Nullable FirefoxPageActions mPageActions;
+     private final ExtensionsToolbarBridge mExtensionsToolbarBridge;
+     private final ToolbarDelegate mToolbarDelegate = new ToolbarDelegate();
+     private final ToolbarObserver mToolbarObserver = new ToolbarObserver();
+@@ -204,6 +207,14 @@
+ 
+         mExtensionsToolbarBridge.setActionListDelegate(mToolbarDelegate);
+         mExtensionsToolbarBridge.addObserver(mToolbarObserver);
++        Activity activity = windowAndroid.getActivity().get();
++        HorizontalScrollView buttons =
++                activity == null ? null : activity.findViewById(R.id.firefox_page_actions);
++        if (buttons != null) {
++            mPageActions = new FirefoxPageActions(
++                    buttons, task, profile, extensionsToolbarBridge, currentTabSupplier,
++                    this::showPageActionPopup);
++        }
+         reconcileActionItems();
+     }
+ 
+@@ -223,6 +234,7 @@
+         assert mActionState instanceof ActionState.Idle;
+ 
+         mModalDialogManager.removeObserver(mModalDialogManagerObserver);
++        if (mPageActions != null) mPageActions.destroy();
+         mExtensionsToolbarBridge.removeObserver(mToolbarObserver);
+         mExtensionsToolbarBridge.setActionListDelegate(null);
+         LifetimeAssert.setSafeToGc(mLifetimeAssert, true);
+@@ -697,10 +709,19 @@
+ 
+         mActionState = new ActionState.PopupPending(actionId, popupContents, inspectWithDevTools);
+ 
+-        requestActionVisibility(actionId, () -> showPopupOnAnchor());
+-    }
+-
+-    private void showPopupOnAnchor() {
++        requestActionVisibility(actionId, () -> showPopupOnAnchor(null));
++    }
++
++    private void showPageActionPopup(String id, ExtensionActionPopupContents contents) {
++        closeHoverCard();
++        closePopup();
++        closeContextMenu();
++        mActionState = new ActionState.PopupPending(id, contents, false);
++        assert mPageActions != null;
++        showPopupOnAnchor(mPageActions.buttonFor(id));
++    }
++
++    private void showPopupOnAnchor(@Nullable View pageButton) {
+         if (!(mActionState instanceof ActionState.PopupPending)) {
+             return;
+         }
+@@ -711,8 +732,10 @@
+         boolean inspectWithDevTools = state.isInspectWithDevTools();
+ 
+         ListMenuButton buttonView =
+-                (ListMenuButton) mRecyclerViewDelegate.getButtonViewForId(actionId);
+-        View anchorView = buttonView;
++                pageButton == null
++                        ? (ListMenuButton) mRecyclerViewDelegate.getButtonViewForId(actionId)
++                        : null;
++        View anchorView = pageButton == null ? buttonView : pageButton;
+         if (anchorView == null) {
+             anchorView = findExtensionsContainer();
+         }
