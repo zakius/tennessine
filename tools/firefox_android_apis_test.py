@@ -97,11 +97,20 @@ def run_native_messaging(ids):
         const {permissions} = await new Promise(done => chrome.permissions.getAll(done));
         return [typeof chrome.runtime.connectNative, typeof chrome.runtime.sendNativeMessage,
                 permissions.includes("nativeMessaging")];"""
-    # An extension's details have its warnings in one of two lists, as errors are collected or not.
+    # Chromium collects the warnings of an extension from the command line only when asked to, and
+    # as it loads. It then keeps them as errors.
+    for extension_id in ids.values():
+        extensions_page(f"""(async () => {{
+            const id = {json.dumps(extension_id)};
+            await new Promise(done => chrome.developerPrivate.updateExtensionConfiguration(
+                {{extensionId: id, errorCollection: true}}, done));
+            await new Promise(done => chrome.developerPrivate.reload(
+                id, {{failQuietly: true}}, done));
+        }})()""")
     warnings = {name: extensions_page(
         'new Promise(done => chrome.developerPrivate.getExtensionInfo('
-        f'{json.dumps(extension_id)}, info => done([...info.installWarnings,'
-        ' ...info.manifestErrors.map(error => error.message)])))')
+        f'{json.dumps(extension_id)}, info => done('
+        'info.manifestErrors.map(error => error.message))))')
         for name, extension_id in ids.items()}
     warned = {name: any("Permission 'nativeMessaging' is unknown" in text for text in texts)
               for name, texts in warnings.items()}
