@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """End-to-end test that the built-in uBlock Origin gets what it gets in Firefox, on the
-emulator or a rooted device, with the browser installed there: the eight items of its
-author's "uBlock Origin works best on Firefox" (zakius/dubna#90), which oganesson's
-tools/e2e/test_ubo_firefox.py tests on the desktop.
+emulator or a rooted device, with the browser installed there: the eight items that its
+author's "uBlock Origin works best on Firefox" had until December 2026 (zakius/dubna#90), which
+oganesson's tools/e2e/test_ubo_firefox.py tests on the desktop. Two newer ones, scriptlets as
+declarative content scripts and the browser's own public suffix list, are missing in both
+browsers (dubna's webextensions/README.md).
 
 uBO turns most of them on only once it sees support, and says nothing when it doesn't. So
 each item is checked twice: in uBO's own state, and in what reaches the local servers. A
@@ -71,7 +73,10 @@ ROUTES = {
                             b'<script>window.other = true</script>'),
     '/data.json': (200, JSON, b'{"kind": "ad"}'),
     '/other.json': (200, JSON, b'{"kind": "ad"}'),
-    '/list.txt': (200, {'Content-Type': 'text/plain'}, b'! Title: test list\n/listed.png$image\n'),
+    '/list.txt': (200, {'Content-Type': 'text/plain'},
+                  # uBO compresses what is over 64 KiB, as this is once compiled.
+                  b'! Title: test list\n/listed.png$image\n' + b''.join(
+                      b'||filler%d.invalid^\n' % i for i in range(5000))),
     '/page': (200, HTML, b'<!doctype html><title>page</title>'
                          b'<img src="/listed.png"><img src="/allowed.png">'),
     '/listed.png': IMAGE,
@@ -239,6 +244,16 @@ def ubo(expression):
 
 def add_filters(*filters):
     ubo(f'µBlock.appendUserFilters({json.dumps(chr(10).join(filters))})')
+
+
+def context_of(target_id):
+    """The browser context of a page: the regular profile's or an incognito one."""
+    browser = devtools()
+    try:
+        found = browser.call('Target.getTargetInfo', targetId=target_id)
+    finally:
+        browser.close()
+    return found['targetInfo']['browserContextId']
 
 
 def in_tab(url, expression):
@@ -481,22 +496,36 @@ def incognito(failures, web, dns):
 
     def first_page(what):
         web.requests.clear()
-        open_tab(web.url('/page'))
+        # Its own address, as the browser may keep an earlier tab.
+        url = web.url(f'/page?{next(NUMBERS)}')
+        open_tab(url)
         first_page_filtered(failures, web, f'{what}: its first page is filtered')
         # The list came from the storage that both instances share, not from its server again.
         check(failures, f'{what}: with the stored list', '/list.txt' not in web.requests)
         page = ubo_page(incognito=True)
+        tab = next(t for t in targets() if t['url'] == url)
+        check(failures, f"{what}: in incognito, with uBO's incognito instance",
+              context_of(tab['id']) == context_of(page['id']) != context_of(ubo_page()['id']))
         check(failures, f"{what}: the incognito instance has the user's list", evaluate(
             page, f'µBlock.selectedFilterLists.includes({json.dumps(test_list)})') is True)
-        # uBO compresses what is large, such as its compiled lists.
-        check(failures, f'{what}: and compressed entries', evaluate(page, '''
-            new Promise(done => chrome.storage.local.get(null, done))
-                .then(bin => Object.values(bin).filter(value =>
-                    typeof value === 'string' && value.startsWith('UOSC/lz4_')).length)''') > 0)
+        key = json.dumps(f'cache/compiled/{test_list}')
+        check(failures, f'{what}: stored compressed', evaluate(page, f'''
+            new Promise(done => chrome.storage.local.get({key}, done))
+                .then(bin => bin[{key}]?.slice(0, 9))''') == 'UOSC/lz4_')
 
     first_page('a tab in the running browser')
     stop()
     first_page('a tab that starts the browser')
+
+
+def restore_profile():
+    """Puts the saved profile back. The backup, its only copy until then, goes last: each step
+    raises when it fails."""
+    shell(f'am force-stop {PACKAGE}; rm -f {COMMAND_LINE}')
+    shell(f'find {DATA} -mindepth 1 -delete')
+    shell(f'tar -C {DATA} -xpf {BACKUP}')
+    shell(f'chcon -R "$(stat -c %C {DATA})" {DATA}')
+    shell(f'rm -f {BACKUP}')
 
 
 def main():
@@ -521,9 +550,7 @@ def main():
         prefetching(failures, web, dns)
         incognito(failures, web, dns)
     finally:
-        shell(f'am force-stop {PACKAGE}; rm -f {COMMAND_LINE}; find {DATA} -mindepth 1 -delete')
-        shell(f'tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')
-        shell(f'chcon -R "$(stat -c %C {DATA})" {DATA}')
+        restore_profile()
         for server in servers:
             subprocess.run([ADB, 'reverse', '--remove', f'tcp:{server.port}'], capture_output=True)
             server.shutdown()
