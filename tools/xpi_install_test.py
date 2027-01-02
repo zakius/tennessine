@@ -480,6 +480,8 @@ def run_unsigned(url, addon_id):
     uninstall(addon_id)
     tap_link(url)
     wait_for(lambda: shows_text(UNSIGNED_WARNING), 30, 'the warning in the install prompt')
+    # Its permissions have no text, so there is no list with a heading (zakius/dubna#576).
+    assert not shows_text('It can:'), 'a heading above no permissions'
     wait_for(lambda: tap_text(r'Add extension'), 30, 'the install prompt')
     target = wait_for(lambda: background(addon_id), 30, 'the add-on to start')
     session = Devtools(target['webSocketDebuggerUrl'])
