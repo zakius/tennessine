@@ -7,7 +7,8 @@ get() by Gecko ID and getSelf(), turns a static theme off and on with setEnabled
 another add-on, and another one removes itself with uninstallSelf() (zakius/tennessine#165). It
 also moves a pinned tab to a second window with tabs.move(), before and behind the pinned tab
 there, and finds it pinned in its place (zakius/tennessine#163). It checks a page action in the
-address bar with and without a toolbar action (zakius/tennessine#162). With APK, the test installs
+address bar with and without a toolbar action (zakius/tennessine#162), and zooms one tab alone with
+browserSettings.zoomSiteSpecific off (zakius/dubna#577). With APK, the test installs
 that build over the installed one (an x86_64 build for the emulator: ./tennessine.py build x64).
 
 Usage: tools/firefox_add_ons_test.py [APK]
@@ -54,7 +55,7 @@ def add_ons(folder):
             files = {}
         else:
             manifest['background'] = {'scripts': ['background.js']}
-            manifest['permissions'] = ['management', 'tabs']
+            manifest['permissions'] = ['browserSettings', 'management', 'tabs']
             manifest['page_action'] = {'default_title': 'Show page details'}
             if name == 'manager':
                 manifest['browser_action'] = {'default_title': 'Toolbar action'}
@@ -62,6 +63,7 @@ def add_ons(folder):
                 browser.pageAction.onClicked.addListener(async tab => {
                     clicks.push([tab.id, await browser.permissions.request({})]);
                 });''',
+                     'page.html': '<!doctype html><title>Page</title>',
                      'popup.html': '<!doctype html><p>Page action popup</p>'}
         write_extension(folder / name, {'manifest.json': json.dumps(manifest), **files})
     return ids
@@ -95,7 +97,7 @@ def run_management_read(ids):
                 [self.name, self.type, self.installType, self.permissions.sort()], unknown];""")
     assert found == [
         sorted(NAMES), ['theme', 'theme', True], ['leaver', 'extension', True],
-        ['manager', 'extension', 'development', ['management', 'tabs']],
+        ['manager', 'extension', 'development', ['browserSettings', 'management', 'tabs']],
         'No such addon nobody@tennessine.test'], found
 
 
@@ -232,6 +234,49 @@ def run_pinned_tab(ids):
                      [['first', True], ['there', True], ['last', True], ['unpinned', False]]], found
 
 
+def run_tab_zoom(ids):
+    found = ask(ids['manager'], """
+        const setting = browser.browserSettings.zoomSiteSpecific;
+        const opened = [];
+        const loaded = async (id, url) => {
+          for (;;) {
+            const tab = await browser.tabs.get(id);
+            if (tab.status === "complete" && tab.url === url) return;
+            await new Promise(done => setTimeout(done, 100));
+          }
+        };
+        const open = async () => {
+          const url = browser.runtime.getURL("page.html");
+          const {id} = await browser.tabs.create({url, active: false});
+          opened.push(id);
+          await loaded(id, url);
+          return id;
+        };
+        const zooms = (...tabs) => Promise.all(tabs.map(id => browser.tabs.getZoom(id)));
+        const scope = async id => (await browser.tabs.getZoomSettings(id)).scope;
+        const first = await open(), second = await open();
+        const seen = [];
+        try {
+          await browser.tabs.setZoom(first, 2);
+          seen.push([await zooms(first, second), await scope(first)]);
+          await setting.set({value: false});
+          await browser.tabs.setZoom(first, 1.5);
+          seen.push([await zooms(first, second, await open()), await scope(first)]);
+          await browser.tabs.update(first, {url: "about:blank"});
+          await loaded(first, "about:blank");
+          seen.push(await zooms(first));
+          await setting.clear({});
+          seen.push([await zooms(first, second, await open()), await scope(first)]);
+          return seen;
+        } finally {
+          await setting.clear({});
+          await browser.tabs.setZoom(second, 0);
+          await browser.tabs.remove(opened);
+        }""")
+    assert found == [[[2, 2], 'per-origin'], [[1.5, 2, 1], 'per-tab'], [1.5],
+                     [[1.5, 2, 2], 'per-origin']], found
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('apk', nargs='?')
@@ -260,6 +305,7 @@ def main():
                                ("a theme's setEnabled", run_set_enabled),
                                ('page action in the address bar', run_page_action),
                                ('a pinned tab in another window', run_pinned_tab),
+                               ("a tab's own zoom", run_tab_zoom),
                                ('uninstallSelf', run_uninstall_self)):
                 try:
                     step(ids)
