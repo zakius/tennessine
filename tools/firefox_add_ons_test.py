@@ -1,26 +1,32 @@
 #!/usr/bin/env python3
-"""End-to-end test of Firefox add-ons' `management` and pinned tabs on Android, on the emulator or
-an attached device, with the browser installed there.
+"""End-to-end test of Firefox add-ons' management, page actions and pinned tabs on Android.
+Run on the emulator or an attached device with the browser installed there.
 
 Unpacked add-ons run as the browser starts. One asks for the others with management's getAll(),
 get() by Gecko ID and getSelf(), turns a static theme off and on with setEnabled(), which refuses
 another add-on, and another one removes itself with uninstallSelf() (zakius/tennessine#165). It
 also moves a pinned tab to a second window with tabs.move(), before and behind the pinned tab
-there, and finds it pinned in its place (zakius/tennessine#163). With APK, the test first installs
+there, and finds it pinned in its place (zakius/tennessine#163). It checks a page action in the
+address bar with and without a toolbar action (zakius/tennessine#162). With APK, the test installs
 that build over the installed one (an x86_64 build for the emulator: ./tennessine.py build x64).
 
 Usage: tools/firefox_add_ons_test.py [APK]
 """
 import argparse
+import io
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path
+from xml.etree import ElementTree
+
+from PIL import Image
 
 from extensions_test import (COMMAND_LINE, EXTENSIONS, backgrounds, developer_mode, extension_key,
                              restart, write_extension)
 from screenshots import PACKAGE, Devtools, adb, shell
-from xpi_install_test import wait_for
+from xpi_install_test import screen, shows_text, wait_for
 
 NAMES = ('manager', 'leaver', 'theme')
 
@@ -32,26 +38,40 @@ def gecko_id(name):
 def add_ons(folder):
     """The add-ons in FOLDER, each with a key, so that its ID is known; returns their IDs."""
     ids = {}
-    for name in NAMES:
+    for name in (*NAMES, 'chrome'):
         key, ids[name] = extension_key(folder, name)
         manifest = {
             'manifest_version': 2, 'name': name, 'version': '1.0', 'key': key,
             'browser_specific_settings': {'gecko': {'id': gecko_id(name)}},
         }
-        if name == 'theme':
+        if name == 'chrome':
+            del manifest['browser_specific_settings']
+            manifest['page_action'] = {'default_title': 'Chrome page action'}
+            manifest['background'] = {'scripts': ['background.js']}
+            files = {'background.js': 'window.started = true;'}
+        elif name == 'theme':
             manifest['theme'] = {'colors': {'frame': '#204060', 'tab_background_text': '#ffffff'}}
             files = {}
         else:
             manifest['background'] = {'scripts': ['background.js']}
             manifest['permissions'] = ['management', 'tabs']
-            files = {'background.js': 'window.started = true;'}
+            manifest['page_action'] = {'default_title': 'Show page details'}
+            if name == 'manager':
+                manifest['browser_action'] = {'default_title': 'Toolbar action'}
+            files = {'background.js': '''window.clicks = [];
+                browser.pageAction.onClicked.addListener(async tab => {
+                    clicks.push([tab.id, await browser.permissions.request({})]);
+                });''',
+                     'popup.html': '<!doctype html><p>Page action popup</p>'}
         write_extension(folder / name, {'manifest.json': json.dumps(manifest), **files})
     return ids
 
 
 def ask(addon_id, body):
     """What BODY, of an async function, returns in the add-on's background page."""
-    target = wait_for(lambda: next(iter(backgrounds(addon_id)), None), 30, 'the add-on to run')
+    target = wait_for(lambda: next((t for t in backgrounds(addon_id)
+                                    if t['url'].endswith('/_generated_background_page.html')), None),
+                      30, 'the add-on to run')
     session = Devtools(target['webSocketDebuggerUrl'])
     try:
         result = session.call('Runtime.evaluate', expression=f'(async () => {{ {body} }})()',
@@ -107,6 +127,81 @@ def run_uninstall_self(ids):
     wait_for(lambda: not backgrounds(ids['leaver']), 30, 'the add-on to go')
 
 
+def page_button(title):
+    """The center of TITLE's button, inside the address bar."""
+    root = ElementTree.fromstring(screen())
+    bar = next((node for node in root.iter()
+                if node.get('resource-id', '').endswith(':id/location_bar')), None)
+    if bar is None:
+        return None
+    for node in bar.iter():
+        if node.get('content-desc') == title:
+            x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.get('bounds')))
+            return (x1 + x2) // 2, (y1 + y2) // 2
+    return None
+
+
+def run_page_action(ids):
+    # The manager has both actions. The leaver has just a page action.
+    manager, leaver = ids['manager'], ids['leaver']
+    first, other = ask(manager, """
+        const here = await browser.tabs.create({url: "about:blank"});
+        const other = await browser.tabs.create({url: "about:blank", active: false});
+        return [here.id, other.id];""")
+    try:
+        wait_for(lambda: ask(manager, f'return (await browser.tabs.get({first})).status === "complete";'),
+                 15, 'the first tab to finish navigating')
+        ask(ids['chrome'], f'await new Promise(done => chrome.pageAction.show({first}, done));')
+        ask(manager, f'await browser.pageAction.show({first});')
+        wait_for(lambda: page_button('Show page details'), 10, 'the page action in the address bar')
+
+        assert not page_button('Chrome page action'), 'a Chrome page action got an address bar button'
+        for color in ('red', 'blue'):
+            title = f'Page details in {color}'
+            ask(manager, f"""
+                const tabId = {first};
+                const ctx = document.createElement('canvas').getContext('2d');
+                ctx.fillStyle = "{color}";
+                ctx.fillRect(0, 0, 24, 24);
+                await browser.pageAction.setIcon({{tabId, imageData: ctx.getImageData(0, 0, 24, 24)}});
+                await browser.pageAction.setTitle({{tabId, title: "{title}"}});""")
+            center = wait_for(lambda: page_button(title), 10, title)
+            image = Image.open(io.BytesIO(adb('exec-out', 'screencap', '-p')))
+            pixel = image.convert('RGB').getpixel(center)
+            expected = (255, 0, 0) if color == 'red' else (0, 0, 255)
+            assert all(abs(a - b) < 20 for a, b in zip(pixel, expected)), (title, pixel)
+
+        ask(manager, f'await browser.tabs.update({other}, {{active: true}});')
+        wait_for(lambda: ask(manager, f'return (await browser.tabs.get({other})).active;'),
+                 10, 'the other tab to become active')
+        other_screen = screen()
+        assert 'Page details in blue' not in other_screen and 'Show page details' not in other_screen, \
+            'the page action leaked to the other tab'
+        ask(manager, f'await browser.tabs.update({first}, {{active: true}});')
+        x, y = wait_for(lambda: page_button('Page details in blue'), 10, 'the button on return')
+
+        shell(f'input tap {x} {y}')
+        wait_for(lambda: ask(manager, 'return clicks.length;'), 10, 'pageAction.onClicked')
+        # As in test_ext_pageAction_onClicked, permissions.request({}) needs a user gesture.
+        assert ask(manager, 'return clicks;') == [[first, True]]
+        ask(manager, f'await browser.pageAction.setPopup({{tabId: {first}, popup: "popup.html"}});')
+        shell(f'input tap {x} {y}')
+        wait_for(lambda: shows_text('Page action popup'), 10, 'the page action popup')
+        shell('input keyevent KEYCODE_BACK')
+        wait_for(lambda: page_button('Page details in blue'), 10, 'the popup to close')
+        assert ask(manager, 'return clicks;') == [[first, True]], 'popup also fired onClicked'
+
+        ask(manager, f'await browser.pageAction.hide({first});')
+        assert 'Page details in blue' not in screen(), 'pageAction.hide left the button visible'
+        ask(leaver, f'await browser.pageAction.show({first});')
+        x, y = wait_for(lambda: page_button('Show page details'), 10, 'the standalone page action')
+        shell(f'input tap {x} {y}')
+        wait_for(lambda: ask(leaver, 'return clicks.length;'), 10, 'standalone pageAction.onClicked')
+        assert ask(leaver, 'return clicks;') == [[first, True]]
+    finally:
+        ask(leaver, f'await browser.tabs.remove([{first}, {other}]);')
+
+
 def run_pinned_tab(ids):
     found = ask(ids['manager'], """
         const moved = [];
@@ -147,9 +242,9 @@ def main():
         tmp = Path(tmp)
         ids = add_ons(tmp)
         shell(f'rm -rf {EXTENSIONS}; mkdir -p {EXTENSIONS}')
-        for name in NAMES:
+        for name in ids:
             adb('push', str(tmp / name), f'{EXTENSIONS}/{name}')
-        folders = ','.join(f'{EXTENSIONS}/{name}' for name in NAMES)
+        folders = ','.join(f'{EXTENSIONS}/{name}' for name in ids)
         (tmp / 'command-line').write_text(f'_ --load-extension={folders}\n')
         adb('push', str(tmp / 'command-line'), COMMAND_LINE)
         shell(f'chmod 644 {COMMAND_LINE}; chmod -R a+rX {EXTENSIONS}')
@@ -160,6 +255,7 @@ def main():
             restart()
             for name, step in (('management.getAll, get and getSelf', run_management_read),
                                ("a theme's setEnabled", run_set_enabled),
+                               ('page action in the address bar', run_page_action),
                                ('a pinned tab in another window', run_pinned_tab),
                                ('uninstallSelf', run_uninstall_self)):
                 try:
