@@ -47,6 +47,12 @@ final class PhoneExtensionsWidth {
 
         float density = toolbar.getResources().getDisplayMetrics().density;
         int locationBar = Math.max((int) (MIN_LOCATION_BAR_WIDTH_DP * density), toolbarWidth / 4);
+        // A visible page action takes space inside the location bar. Reserve its width
+        // before fitting pinned actions, so the URL still has room.
+        View actions = toolbar.findViewById(R.id.firefox_page_actions);
+        if (actions != null && actions.getVisibility() == View.VISIBLE) {
+            locationBar += Math.max(0, actions.getLayoutParams().width);
+        }
         int available = toolbarWidth - locationBar - otherButtons;
         ToolbarWidthConsumer menuButton = extensions.getMenuButtonWidthConsumer();
         // In ToolbarUtils.RANKED_TOOLBAR_COMPONENTS' order.

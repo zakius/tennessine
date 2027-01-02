@@ -123,7 +123,10 @@ public class FirefoxPageActions implements ExtensionsToolbarBridge.Observer {
         }
         // Keep room for the URL even if several add-ons match the same tab.
         ViewGroup.LayoutParams params = mContainer.getLayoutParams();
-        int width = count > 2 ? 2 * buttonWidth() : ViewGroup.LayoutParams.WRAP_CONTENT;
+        int width =
+                count == 0
+                        ? ViewGroup.LayoutParams.WRAP_CONTENT
+                        : Math.min(count, 2) * buttonWidth();
         if (params.width != width) {
             params.width = width;
             mContainer.setLayoutParams(params);

@@ -73,19 +73,15 @@
  </merge>
 --- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarLayout.java
 +++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarLayout.java
-@@ -380,6 +380,7 @@
-     /* package */ void setUrlActionContainerVisibility(boolean shouldShow) {
-         mShowUrlButtons = shouldShow;
- 
-+        setButtonVisibility(findViewById(R.id.firefox_page_actions), !mUrlBarLaidOutAtFocusedWidth);
-         setInstallButtonVisibility(mShowInstallButton);
-         setZoomButtonVisibility(mShowZoomButton);
-         setMicButtonVisibility(mShowMicButton);
-@@ -404,6 +405,7 @@
+@@ -404,6 +404,11 @@
              boolean isUrlFocusChangeInProgress) {
          float urlFocusPercentage = Math.max(ntpSearchBoxScrollFraction, urlFocusChangeFraction);
          mUrlBarLaidOutAtFocusedWidth = urlFocusPercentage > 0.0f || mUrlBar.hasFocus();
-+        setButtonVisibility(findViewById(R.id.firefox_page_actions), !mUrlBarLaidOutAtFocusedWidth);
++        // The other phone buttons show only while editing. Page actions do the opposite.
++        View pageActions = findViewById(R.id.firefox_page_actions);
++        if (pageActions != null) {
++            pageActions.setVisibility(mUrlBarLaidOutAtFocusedWidth ? GONE : VISIBLE);
++        }
          // Update centering state immediately to avoid race conditions in animations.
          updateCenteringUrlAndStatusState();
  
