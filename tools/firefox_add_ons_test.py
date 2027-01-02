@@ -245,36 +245,55 @@ def run_tab_zoom(ids):
             await new Promise(done => setTimeout(done, 100));
           }
         };
+        const url = browser.runtime.getURL("page.html");
         const open = async () => {
-          const url = browser.runtime.getURL("page.html");
           const {id} = await browser.tabs.create({url, active: false});
           opened.push(id);
           await loaded(id, url);
           return id;
         };
-        const zooms = (...tabs) => Promise.all(tabs.map(id => browser.tabs.getZoom(id)));
-        const scope = async id => (await browser.tabs.getZoomSettings(id)).scope;
+        const ratio = id => {
+          const [page] = browser.extension.getViews({type: "tab", tabId: id});
+          return page ? page.devicePixelRatio : 0;
+        };
         const first = await open(), second = await open();
+        // At 100%; the page's zoom is its ratio to this.
+        const unzoomed = ratio(first);
+        // What getZoom() says and what the pages show, once both are EXPECTED or after 10 s.
+        const zooms = async (expected, ...tabs) => {
+          for (let tries = 0; ; tries++) {
+            const said = await Promise.all(tabs.map(id => browser.tabs.getZoom(id)));
+            const shown = tabs.map(id => Math.round(ratio(id) / unzoomed * 100) / 100);
+            if (tries === 100 || [said, shown].every(seen => String(seen) === String(expected)))
+              return [said, shown];
+            await new Promise(done => setTimeout(done, 100));
+          }
+        };
+        const scope = async id => (await browser.tabs.getZoomSettings(id)).scope;
         const seen = [];
         try {
           await browser.tabs.setZoom(first, 2);
-          seen.push([await zooms(first, second), await scope(first)]);
+          seen.push(await zooms([2, 2], first, second), await scope(first));
           await setting.set({value: false});
           await browser.tabs.setZoom(first, 1.5);
-          seen.push([await zooms(first, second, await open()), await scope(first)]);
-          await browser.tabs.update(first, {url: "about:blank"});
-          await loaded(first, "about:blank");
-          seen.push(await zooms(first));
+          const third = await open();
+          seen.push(await zooms([1.5, 2, 1], first, second, third), await scope(first));
+          await browser.tabs.update(first, {url: url + "?next"});
+          await loaded(first, url + "?next");
+          seen.push(await zooms([1.5], first));
           await setting.clear({});
-          seen.push([await zooms(first, second, await open()), await scope(first)]);
+          seen.push(await zooms([1.5, 2, 1], first, second, third), await scope(first));
+          // The tab takes its site's zoom when the user goes to it.
+          await browser.tabs.update(first, {active: true});
+          seen.push(await zooms([2, 2, 1], first, second, third));
           return seen;
         } finally {
           await setting.clear({});
           await browser.tabs.setZoom(second, 0);
           await browser.tabs.remove(opened);
         }""")
-    assert found == [[[2, 2], 'per-origin'], [[1.5, 2, 1], 'per-tab'], [1.5],
-                     [[1.5, 2, 2], 'per-origin']], found
+    assert found == [[[2, 2]] * 2, 'per-origin', [[1.5, 2, 1]] * 2, 'per-tab', [[1.5]] * 2,
+                     [[1.5, 2, 1]] * 2, 'per-origin', [[2, 2, 1]] * 2], found
 
 
 def main():
