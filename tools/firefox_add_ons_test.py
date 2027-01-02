@@ -7,7 +7,9 @@ get() by Gecko ID and getSelf(), turns a static theme off and on with setEnabled
 another add-on, and another one removes itself with uninstallSelf() (zakius/tennessine#165). It
 also moves a pinned tab to a second window with tabs.move(), before and behind the pinned tab
 there, and finds it pinned in its place (zakius/tennessine#163). It checks a page action in the
-address bar with and without a toolbar action (zakius/tennessine#162). With APK, the test installs
+address bar with and without a toolbar action (zakius/tennessine#162). Another add-on, allowed in
+incognito, opens its popup in an incognito window, which has its own storage, apart from the
+background's, and its API calls reach the background (zakius/dubna#542). With APK, the test installs
 that build over the installed one (an x86_64 build for the emulator: ./tennessine.py build x64).
 
 Usage: tools/firefox_add_ons_test.py [APK]
@@ -24,9 +26,9 @@ from xml.etree import ElementTree
 from PIL import Image
 
 from extensions_test import (COMMAND_LINE, EXTENSIONS, backgrounds, developer_mode, extension_key,
-                             restart, write_extension)
-from screenshots import PACKAGE, Devtools, adb, shell
-from xpi_install_test import screen, shows_text, wait_for
+                             extensions_page, restart, write_extension)
+from screenshots import PACKAGE, Devtools, adb, shell, tap
+from xpi_install_test import screen, shows_text, tap_text, targets, wait_for
 
 NAMES = ('manager', 'leaver', 'theme')
 
@@ -38,7 +40,7 @@ def gecko_id(name):
 def add_ons(folder):
     """The add-ons in FOLDER, each with a key, so that its ID is known; returns their IDs."""
     ids = {}
-    for name in (*NAMES, 'chrome'):
+    for name in (*NAMES, 'chrome', 'private'):
         key, ids[name] = extension_key(folder, name)
         manifest = {
             'manifest_version': 2, 'name': name, 'version': '1.0', 'key': key,
@@ -49,6 +51,13 @@ def add_ons(folder):
             manifest['page_action'] = {'default_title': 'Chrome page action'}
             manifest['background'] = {'scripts': ['background.js']}
             files = {'background.js': 'window.started = true;'}
+        elif name == 'private':
+            manifest['background'] = {'scripts': ['background.js']}
+            manifest['permissions'] = ['alarms', 'storage']
+            manifest['browser_action'] = {'default_title': 'Private popup',
+                                          'default_popup': 'private.html'}
+            files = {'background.js': 'localStorage.normal = "1";',
+                     'private.html': '<!doctype html><p>Private popup</p>'}
         elif name == 'theme':
             manifest['theme'] = {'colors': {'frame': '#204060', 'tab_background_text': '#ffffff'}}
             files = {}
@@ -232,6 +241,42 @@ def run_pinned_tab(ids):
                      [['first', True], ['there', True], ['last', True], ['unpinned', False]]], found
 
 
+def run_private_popup(ids):
+    addon_id = ids['private']
+    extensions_page('chrome.developerPrivate.updateExtensionConfiguration('
+                    f"{{extensionId: '{addon_id}', incognitoAccess: true}})")
+    # The browser reloads the add-on with it.
+    wait_for(lambda: ask(addon_id, 'return browser.extension.isAllowedIncognitoAccess();'), 30,
+             'the add-on with incognito access')
+    # A window of its own: an incognito tab beside normal ones keeps their toolbar, and a popup of
+    # that is a normal page. It stays open: the browser crashes when an incognito window closes,
+    # with or without a popup. This is the last step, and main() stops the browser.
+    ask(addon_id, 'await browser.windows.create({incognito: true, url: "about:blank"});')
+
+    def popup():
+        return next((t for t in targets() if t['url'].endswith(f'{addon_id}/private.html')), None)
+
+    wait_for(lambda: tap(resource_id='extensions_menu_button'), 30, 'the extensions menu button')
+    wait_for(lambda: tap_text('private'), 30, "the add-on's row in the extensions menu")
+    session = Devtools(wait_for(popup, 30, 'the popup')['webSocketDebuggerUrl'])
+    result = session.call('Runtime.evaluate', awaitPromise=True, returnByValue=True, expression='''
+        (async () => {
+          const before = Object.keys(localStorage);
+          localStorage.popup = "1";
+          browser.alarms.create("from the popup", {delayInMinutes: 60});
+          await browser.storage.local.set({shared: 1});
+          return [browser.extension.inIncognitoContext, before,
+                  browser.extension.getBackgroundPage()];
+        })()''')
+    session.close()
+    assert result['result'].get('value') == [True, [], None], result
+    found = ask(addon_id, '''return [Object.keys(localStorage), await browser.storage.local.get(),
+                                     (await browser.alarms.getAll()).map(({name}) => name)];''')
+    assert found == [['normal'], {'shared': 1}, ['from the popup']], found
+    shell('input keyevent KEYCODE_BACK')
+    wait_for(lambda: not popup(), 30, 'the popup to close')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('apk', nargs='?')
@@ -260,7 +305,8 @@ def main():
                                ("a theme's setEnabled", run_set_enabled),
                                ('page action in the address bar', run_page_action),
                                ('a pinned tab in another window', run_pinned_tab),
-                               ('uninstallSelf', run_uninstall_self)):
+                               ('uninstallSelf', run_uninstall_self),
+                               ('a popup in an incognito window', run_private_popup)):
                 try:
                     step(ids)
                     print(f'pass: {name}', flush=True)
