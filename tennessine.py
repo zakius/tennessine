@@ -642,8 +642,8 @@ def run_tests(apk, jobs, isolated=False, results=None):
     devices run theirs at the same time: each job's output comes whole as it ends, and its name
     and seconds go to RESULTS."""
     sys.path.insert(0, str(ROOT / 'tools'))
-    from screenshots import (DATA, PACKAGE, EmulatorExited, adb, device, finish_setup, shell,
-                             stop_device)
+    from screenshots import (DATA, PACKAGE, EmulatorExited, adb, device, finish_setup,
+                             restore_profile, shell, stop_device)
     out = ROOT / 'work/build/tennessine/chromium/src/out/release'
     apks = [Path(apk)] if apk else sorted(out.glob('*-x86_64.apk'))
     if len(apks) != 1 or not apks[0].is_file():
@@ -705,9 +705,7 @@ def run_tests(apk, jobs, isolated=False, results=None):
             adb('wait-for-device', timeout=60)
             # Restore the profile saved by the interrupted script.
             for backup in shell('ls /data/local/tmp/*-profile.tar 2>/dev/null || true').split():
-                shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete; '
-                      f'tar -C {DATA} -xpf {backup}; chcon -R "$(stat -c %C {DATA})" {DATA}; '
-                      f'rm {backup}')
+                restore_profile(backup)
         install()
 
     emulator = None

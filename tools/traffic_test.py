@@ -81,7 +81,7 @@ import urllib.parse
 import urllib.request
 from urllib.parse import urlsplit
 
-from screenshots import ADB, DATA, PACKAGE, SETTINGS, UBLOCK, adb, shell
+from screenshots import ADB, DATA, PACKAGE, SETTINGS, UBLOCK, adb, restore_profile, shell
 from xpi_install_test import shows_text, tap_text, wait_for
 
 # The browser reads it on a userdebug build (AndroidInfo.isDebugAndroid());
@@ -726,15 +726,13 @@ def main():
     finally:
         mark_connections(uid, None)
         set_locale('')
-        wipe()
-        # As root, tar restores the files' owners too.
-        shell(f'rm -f {COMMAND_LINE}; tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')
-        label(DATA)
+        shell(f'rm -f {COMMAND_LINE}')
         for server in (pages, helium_services):
             if server:
                 server.shutdown()
         for port in (DRM_PORT, SERVER_PORT):
             subprocess.run([ADB, 'reverse', '--remove', f'tcp:{port}'], capture_output=True)
+        restore_profile(BACKUP)
     print(f'{len(failures)} failed' if failures else 'all passed')
     sys.exit(1 if failures else 0)
 

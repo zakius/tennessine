@@ -137,6 +137,16 @@ def shell(command):
     return adb('shell', command).decode()
 
 
+def restore_profile(backup):
+    """Puts back the profile that a test saved in BACKUP, a tar file on the device, in place of
+    the one there. BACKUP is the profile's only copy by then, so it goes only once everything
+    before has worked; what fails raises. As root, tar restores the files' owners, and chcon
+    gives them the app's SELinux label, without which the browser can't read them."""
+    shell(f'am force-stop {PACKAGE} && find {DATA} -mindepth 1 -delete'
+          f' && tar -C {DATA} -xpf {backup} && chcon -R "$(stat -c %C {DATA})" {DATA}'
+          f' && rm {backup}')
+
+
 def finish_setup(prefs=None):
     """Marks setup finished in Local State, as its buttons do, for a test that starts the
     browser: until then startup opens setup, and the browser downloads nothing by itself. PREFS

@@ -41,7 +41,7 @@ import time
 from pathlib import Path
 
 from screenshots import (DATA, DEVTOOLS_PORT, PACKAGE, UBLOCK, Devtools, adb, devtools,
-                         finish_setup, shell)
+                         finish_setup, restore_profile, shell)
 from xpi_install_test import background, tap_text, targets, wait_for
 
 BACKUP = '/data/local/tmp/ublock-test-profile.tar'
@@ -400,9 +400,7 @@ def main():
         if args.apks:
             stop()
             adb('install', '-r', args.apks[1])
-        wipe()
-        shell(f'tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')
-        shell(f'chcon -R "$(stat -c %C {DATA})" {DATA}')
+        restore_profile(BACKUP)
     print(f'{len(failures)} failed' if failures else 'all passed')
     sys.exit(1 if failures else 0)
 

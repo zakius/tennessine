@@ -56,6 +56,7 @@ class Emulator:
         exited.touch()
         return 1
 def finish_setup(): pass
+def restore_profile(backup): pass
 def stop_device(emulator): pass
 """
 SCRIPT = """

@@ -41,7 +41,8 @@ import threading
 from pathlib import Path
 
 from hardening_test import PRIVACY_SETTINGS, scroll_until
-from screenshots import ADB, DATA, PACKAGE, SETTINGS, Devtools, adb, finish_setup, shell
+from screenshots import (ADB, DATA, PACKAGE, SETTINGS, Devtools, adb, finish_setup,
+                         restore_profile, shell)
 from ublock_test import evaluate
 from xpi_install_test import tap_text, targets, wait_for
 
@@ -278,13 +279,11 @@ def main():
         global_privacy_control(failures, site)
     finally:
         shell(f'cmd locale set-app-locales {PACKAGE}')
-        shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete')
-        shell(f'tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')
-        shell(f'chcon -R "$(stat -c %C {DATA})" {DATA}')
         for port in (SITE_PORT, OTHER_PORT):
             subprocess.run([ADB, 'reverse', '--remove', f'tcp:{port}'], capture_output=True)
         site.shutdown()
         other.shutdown()
+        restore_profile(BACKUP)
     print(f'{len(failures)} failed' if failures else 'all passed')
     sys.exit(1 if failures else 0)
 

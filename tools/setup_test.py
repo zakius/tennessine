@@ -49,7 +49,7 @@ from pathlib import Path
 
 from hardening_test import INTRO as HARDENING_INTRO
 from hardening_test import RESTART, pid, scroll_until
-from screenshots import ADB, DATA, PACKAGE, UBLOCK, adb, devtools, shell
+from screenshots import ADB, DATA, PACKAGE, UBLOCK, adb, devtools, restore_profile, shell
 from ublock_test import evaluate
 from xpi_install_test import shows_text, tap_text, wait_for
 from xpi_install_test import targets as listed_targets
@@ -505,9 +505,7 @@ def main():
         restart_resumes(failures)
         linked_screens(failures)
     finally:
-        shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete')
-        shell(f'tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')
-        shell(f'chcon -R "$(stat -c %C {DATA})" {DATA}')
+        restore_profile(BACKUP)
     print(f'{len(failures)} failed' if failures else 'all passed')
     sys.exit(1 if failures else 0)
 

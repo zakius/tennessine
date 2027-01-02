@@ -48,7 +48,8 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from screenshots import ADB, DATA, PACKAGE, SETTINGS, Devtools, adb, devtools, finish_setup, shell
+from screenshots import (ADB, DATA, PACKAGE, SETTINGS, Devtools, adb, devtools, finish_setup,
+                         restore_profile, shell)
 from xpi_install_test import shows_text, tap_text, targets, wait_for, wait_loaded
 
 BACKUP = '/data/local/tmp/hardening-test-profile.tar'
@@ -359,9 +360,7 @@ def main():
         failures.append(str(error))
         print(f'FAIL: {error}', flush=True)
     finally:
-        shell(f'am force-stop {PACKAGE}; find {DATA} -mindepth 1 -delete')
-        shell(f'tar -C {DATA} -xpf {BACKUP}; rm -f {BACKUP}')
-        shell(f'chcon -R "$(stat -c %C {DATA})" {DATA}')
+        shell(f'am force-stop {PACKAGE}')
         if command_line.strip():
             with tempfile.TemporaryDirectory() as tmp:
                 Path(tmp, 'command-line').write_text(command_line)
@@ -372,6 +371,7 @@ def main():
         set_battery(*was)
         subprocess.run([ADB, 'reverse', '--remove', f'tcp:{server.port}'], capture_output=True)
         server.httpd.shutdown()
+        restore_profile(BACKUP)
     print(f'failed: {", ".join(failures)}' if failures else 'all passed')
     sys.exit(1 if failures else 0)
 
