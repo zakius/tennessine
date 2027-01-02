@@ -24,6 +24,7 @@ and closes its tabs, and puts the placeholder back.
 browser.test reports to the test through console messages, which the test reads
 through one DevTools connection that attaches to every page as it opens.
 """
+import base64
 import http.server
 import json
 import select
@@ -36,9 +37,9 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from extensions_test import COMMAND_LINE, developer_mode, extension_key, restart, serve
+from extensions_test import COMMAND_LINE, developer_mode, restart, serve
 from screenshots import DEVTOOLS_PORT, PACKAGE, Devtools, adb, shell
-from xpi_install_test import uninstall, wait_uninstalled
+from xpi_install_test import extension_id, uninstall, wait_uninstalled
 
 DEVICE_FOLDER = '/data/local/tmp/firefox-tests'
 # The add-ons a test can have loaded at once.
@@ -199,8 +200,8 @@ def generate_files(manifest, background, files):
 
 class Connection(Devtools):
     """One DevTools connection for the whole browser. It attaches to each page
-    and add-on background as it opens, so a report isn't lost when its page
-    closes."""
+    and add-on background as it opens, and holds its scripts until the console
+    is on, so a report isn't lost when its page closes."""
 
     def __init__(self):
         adb('forward', f'tcp:{DEVTOOLS_PORT}', 'localabstract:chrome_devtools_remote')
@@ -212,7 +213,7 @@ class Connection(Devtools):
         # What the add-ons reported, and the rest of the pages' consoles.
         self.reports = []
         self.log = []
-        self.call('Target.setAutoAttach', autoAttach=True, waitForDebuggerOnStart=False,
+        self.call('Target.setAutoAttach', autoAttach=True, waitForDebuggerOnStart=True,
                   flatten=True)
 
     def receive(self):
@@ -220,10 +221,9 @@ class Connection(Devtools):
         method, params = message.get('method'), message.get('params', {})
         if method == 'Target.attachedToTarget':
             self.sessions[params['targetInfo']['targetId']] = params['sessionId']
-            # It repeats what the console already has.
-            self.next_id += 1
-            self.send({'id': self.next_id, 'method': 'Runtime.enable',
-                       'sessionId': params['sessionId']})
+            for command in ('Runtime.enable', 'Runtime.runIfWaitingForDebugger'):
+                self.next_id += 1
+                self.send({'id': self.next_id, 'method': command, 'sessionId': params['sessionId']})
         elif method == 'Target.detachedFromTarget':
             self.sessions = {target: session for target, session in self.sessions.items()
                              if session != params['sessionId']}
@@ -252,6 +252,8 @@ class Connection(Devtools):
                 if 'error' in answer:
                     raise RuntimeError(f'{method}: {answer["error"]}')
                 return answer['result']
+            if session and session not in self.sessions.values():
+                raise RuntimeError(f'{method}: the page closed')
 
     def pump(self, seconds):
         """Reads what the browser sends for up to SECONDS."""
@@ -278,6 +280,15 @@ class Connection(Devtools):
         """The add-on's background and tabs."""
         return [target['targetId'] for target in self.targets()
                 if target['url'].startswith(f'chrome-extension://{extension_id}/')]
+
+    def flush(self, targets):
+        """Reads what each of TARGETS has logged so far: its answer comes after."""
+        for target in targets:
+            if target in self.sessions:
+                try:
+                    self.evaluate(target, '0')
+                except RuntimeError:
+                    pass  # It closed, after its last report.
 
     def evaluate(self, target, expression, gesture=False):
         """EXPRESSION's value in TARGET, awaited, as JSON."""
@@ -308,12 +319,16 @@ class Connection(Devtools):
 
 class Slot:
     """A folder on the device with an add-on, which the browser loads at its
-    start and the tests replace. Its manifest's key keeps its ID."""
+    start and the tests replace. Its manifest's key keeps its ID, which is the
+    same in every run: a slot that a killed run left in the profile is the next
+    run's."""
 
     def __init__(self, folder, name):
         self.folder = folder
         self.name = name
-        self.key, self.id = extension_key(folder, name)
+        # The browser hashes the key's bytes and doesn't read them as a key.
+        self.key = base64.b64encode(f'Firefox test {name}'.encode()).decode()
+        self.id = extension_id(f'Firefox test {name}')
         self.device_folder = f'{DEVICE_FOLDER}/{name}'
 
     def write(self, manifest, files):
@@ -351,8 +366,9 @@ class Extension:
     def startup(self):
         """Loads the add-on, and waits for its background to load."""
         self.slot = self.test.free_slots.pop()
-        self.slot.write(self.manifest, self.files)
+        # First: the test's end frees the slot, also when what follows fails.
         self.test.extensions.append(self)
+        self.slot.write(self.manifest, self.files)
         error = self.test.extensions_page(
             f'chrome.developerPrivate.reload("{self.slot.id}",'
             ' {failQuietly: true, populateErrorForUnpacked: true})')
@@ -404,12 +420,19 @@ class Extension:
         browser = self.test.browser
         for target in browser.add_on_pages(self.slot.id):
             # A DevTools session keeps an event page up (ProcessManager).
-            browser.call('Target.detachFromTarget', sessionId=browser.sessions[target])
+            if session := browser.sessions.get(target):
+                browser.call('Target.detachFromTarget', sessionId=session)
         browser.wait_for(lambda: not browser.add_on_pages(self.slot.id), 'the event page to stop')
 
     def unload(self, check=True):
         """Unloads the add-on, and frees its slot. With CHECK, messages that no
         one awaited fail the test, as in Firefox."""
+        browser = self.test.browser
+        pages = browser.add_on_pages(self.slot.id)
+        if self.manifest.get('content_scripts'):
+            pages += [target['targetId'] for target in browser.targets()
+                      if target['type'] == 'page' and target['url'].startswith('http')]
+        browser.flush(pages)
         self.test.read_reports()
         self.test.extensions.remove(self)
         slot = json.dumps(self.slot.id)
@@ -418,7 +441,7 @@ class Extension:
         # Without populateErrorForUnpacked: it waits for the add-on to run,
         # which a disabled one doesn't.
         self.test.extensions_page(f'chrome.developerPrivate.reload({slot}, {{failQuietly: true}})')
-        self.test.browser.wait_for(
+        browser.wait_for(
             lambda: self.test.extensions_page(f'chrome.developerPrivate.getExtensionInfo({slot})'
                                               '.then(info => info.name, () => null)') == PLACEHOLDER,
             'the slot to be free')
@@ -523,10 +546,6 @@ class FirefoxTest(unittest.TestCase):
             cls.addClassCleanup(developer_mode, False)
             # Unpacked add-ons run in developer mode only.
             restart()
-        # Otherwise the profile keeps add-ons whose folders are gone.
-        cls.addClassCleanup(wait_uninstalled, *[slot.id for slot in slots])
-        for slot in slots:
-            cls.addClassCleanup(uninstall, slot.id)
 
         cls.browser = Connection()
         cls.addClassCleanup(cls.browser.close)
@@ -534,6 +553,10 @@ class FirefoxTest(unittest.TestCase):
         cls.extensions_tab = cls.browser.open_tab('chrome://extensions/')
         cls.browser.wait_for(lambda: cls.extensions_page('!!globalThis.chrome?.developerPrivate'),
                              'the API of chrome://extensions')
+        for slot in slots:
+            # A killed run can have left it disabled.
+            cls.enable(slot)
+        cls.addClassCleanup(cls.remove_slots, slots)
         cls.home_tab = cls.browser.open_tab(HOME)
         cls.close_other_tabs()
 
@@ -541,6 +564,22 @@ class FirefoxTest(unittest.TestCase):
     def extensions_page(cls, expression):
         """EXPRESSION's value in chrome://extensions, in the background."""
         return cls.browser.evaluate(cls.extensions_tab, expression)
+
+    @classmethod
+    def enable(cls, slot):
+        cls.extensions_page(f'chrome.management.setEnabled("{slot.id}", true)')
+
+    @classmethod
+    def remove_slots(cls, slots):
+        """Uninstalls the slots: the profile would keep add-ons whose folders are
+        gone."""
+        for slot in slots:
+            cls.enable(slot)
+            # uninstall() needs the background, which starts after the add-on.
+            cls.browser.wait_for(lambda: cls.browser.add_on_pages(slot.id),
+                                 "the placeholder's background")
+            uninstall(slot.id)
+        wait_uninstalled(*[slot.id for slot in slots])
 
     @classmethod
     def home_page(cls, expression):
@@ -557,6 +596,7 @@ class FirefoxTest(unittest.TestCase):
             cls.browser.close_tab(tab)
         cls.browser.wait_for(lambda: not cls.other_tabs(), 'the other tabs to close')
         cls.browser.call('Target.activateTarget', targetId=cls.home_tab)
+        cls.browser.wait_for(lambda: cls.home_page('!document.hidden'), "the test's page to show")
 
     def setUp(self):
         self.extensions = []
@@ -566,22 +606,29 @@ class FirefoxTest(unittest.TestCase):
         # Those a failed test left.
         for extension in list(self.extensions):
             extension.unload(check=False)
+        self.check_tabs_closed()
+        if self.failures:
+            self.fail('browser.test: ' + ' | '.join(self.failures))
+
+    def check_tabs_closed(self):
+        """Firefox's chrome_cleanup_script.js, which its head.js runs. After it,
+        the test's page is the active tab."""
         try:
-            # Firefox's chrome_cleanup_script.js, which head.js runs.
             self.browser.wait_for(lambda: not self.other_tabs(), 'the tabs to close', timeout=10)
         except AssertionError:
             self.failures.append('Test left extra tabs')
         self.close_other_tabs()
-        if self.failures:
-            self.fail('browser.test: ' + ' | '.join(self.failures))
 
     def load_extension(self, manifest=None, background=None, files=None):
         return Extension(self, manifest, background, files)
 
     def window_open(self, *args):
-        """window.open() in the test's page."""
+        """window.open() in the test's page, once the new tab is the active one."""
         name = f'window.w{uuid.uuid4().hex}'
+        before = self.browser.tabs()
         self.home_page(f'{name} = window.open({", ".join(map(json.dumps, args))}); 0')
+        self.browser.wait_for(lambda: set(self.browser.tabs()) - set(before)
+                              and self.home_page('document.hidden'), 'the opened tab to show')
         return Window(self, name)
 
     def check(self, passed, message=None):

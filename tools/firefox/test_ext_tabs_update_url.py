@@ -72,6 +72,8 @@ class TabsUpdateUrlTest(FirefoxTest):
 
         tab1.close()
         extension.unload()
+        # The next one's tabs.query() must not find this tab, or a tab before it.
+        self.check_tabs_closed()
 
     def test_01_update_url(self):
         for tabs_update_url, is_error_expected in (

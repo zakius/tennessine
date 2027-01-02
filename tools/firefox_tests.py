@@ -35,9 +35,12 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
+from extension_test_utils import DEVICE_FOLDER
+from extensions_test import COMMAND_LINE, developer_mode, restart
 from screenshots import PACKAGE, adb, device, finish_setup, shell, stop_device
 
 HERE = Path(__file__).resolve().parent
@@ -81,6 +84,8 @@ def run_port(port, names):
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                               errors='replace', timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
+        # Killed, so its own cleanup didn't run.
+        shell(f'am force-stop {PACKAGE}; rm -rf {COMMAND_LINE} {DEVICE_FOLDER}')
         return False, f'timed out after {TIMEOUT}s', []
     if not done.returncode:
         return True, None, names
@@ -136,6 +141,22 @@ def run(ported, old):
     return results, down
 
 
+def run_in_developer_mode(ported, old):
+    """run() with developer mode on, which the ports need: here, so that each
+    doesn't turn it on and off, and one that gets killed doesn't leave it on."""
+    restart()
+    was_on = developer_mode(True)
+    try:
+        return run(ported, old)
+    finally:
+        if not was_on:
+            restart()
+            developer_mode(False)
+            # The browser saves its preferences as it goes to the background.
+            shell('input keyevent KEYCODE_HOME')
+            time.sleep(2)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -165,7 +186,7 @@ def main():
             try:
                 prepare(args.apk)
                 version = re.search(r'versionName=(\S+)', shell(f'dumpsys package {PACKAGE}'))[1]
-                results, down = run(ported, old)
+                results, down = run_in_developer_mode(ported, old)
             finally:
                 stop_device(emulator)
 
